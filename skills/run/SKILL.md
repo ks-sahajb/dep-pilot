@@ -40,7 +40,7 @@ Noisy work runs in subagents so its output never floods this context:
 | `dep-maintenance:dep-verifier` | Build, start, smoke-test the app (and its Docker image), run per-package probes | 4, 12 |
 | `dep-maintenance:dep-applier` | Carry out one change order — edit, install, audit → scoped-pin loop, lockfile check, release-age exclusion — and return a receipt | 5, 6, 7, 8, 10, 11, 13 |
 
-Each agent's model matches its job: the scanner and applier run commands and follow orders (Haiku), the verifier judges screenshots and failures (Sonnet), triage does the online research and the risk call (Opus). Launch them by name without a `model` override.
+Each agent's model matches its job: the scanner and applier run commands and follow orders (Haiku), the verifier judges screenshots and failures (Sonnet), triage does the online research and the risk call (Sonnet, escalated to Opus per Step 9). Launch the others by name without a `model` override.
 
 You are the **dispatcher**: you decide which package moves to which version and read the receipts; the applier does the edits and installs. Applier orders run one at a time and never alongside a scanner or verifier — they share the tree. Read an applier receipt's `status` per row, not its prose: anything other than `applied`, `caret_trap` or `release_age_excluded` becomes a held row with its `note`.
 
@@ -117,7 +117,7 @@ A pin from the snapshot that no finding brought back stays out: it's **retired**
 
 ## Step 9 — Triage
 
-Launch one `dep-triage` per minor/major finding, **all in a single message**. Give each: package, installed, target, class, severity, advisory ids, chains, the bare-tree version where it differs, and the previous PR's row for it if there was one. Each returns `auto-apply`, `needs-human` or `carry`, with `shipped`, `risk`, `reachability`, `blast_radius`, `codemod`, `reason` and a `probe`.
+Launch one `dep-triage` per minor/major finding, **all in a single message**. Pass `model: "opus"` only for a row that is prod-tree **and** high or critical — the risk call a reviewer will act on. Every other row (dev-only, moderate, low) runs on the agent's default. Group dev-only rows that share a parent (eslint's tree, a test runner's tree) into one triage agent. Give each: package, installed, target, class, severity, advisory ids, chains, the bare-tree version where it differs, and the previous PR's row for it if there was one. Each returns `auto-apply`, `needs-human` or `carry`, with `shipped`, `risk`, `reachability`, `blast_radius`, `codemod`, `reason` and a `probe`.
 
 Rules that override any verdict:
 
