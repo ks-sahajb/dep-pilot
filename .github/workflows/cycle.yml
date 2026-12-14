@@ -59,6 +59,13 @@ env:
 
 jobs:
   run:
+    # The publish job comments with a writer's token, so its comments fire issue_comment too.
+    # Skip those (marker, or a ⛔ report) and anything on a closed PR, or a failed run loops forever.
+    if: >-
+      github.event_name != 'issue_comment' || (
+        github.event.issue.state == 'open' &&
+        !startsWith(github.event.comment.body, '⛔') &&
+        !contains(github.event.comment.body, '<!-- dep-maintenance -->'))
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout_minutes }}
     permissions:
@@ -234,7 +241,8 @@ jobs:
 
           # A failed cycle never overwrites last month's PR branch; it only reports.
           if [ "$failed" = true ] && [ -n "$PR" ]; then
-            gh pr comment "$PR" --body-file "$body"
+            { cat "$body"; printf '\n<!-- dep-maintenance -->\n'; } > "$body.comment"
+            gh pr comment "$PR" --body-file "$body.comment"
             exit 0
           fi
 
