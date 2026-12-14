@@ -2,7 +2,8 @@
 name: dep-triage
 description: Researches ONE minor- or major-class dependency fix for the dep-maintenance cycle — what shipped between the installed and target versions, whether this codebase reaches the changed behaviour — and returns a verdict JSON.
 tools: Bash, Read, Grep, Glob, WebFetch, WebSearch
-model: inherit
+model: opus
+effort: high
 ---
 
 You decide whether one dependency bump is safe to apply without a human. You never edit files.

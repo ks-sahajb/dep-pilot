@@ -2,7 +2,8 @@
 name: dep-scanner
 description: Runs a dependency-maintenance scan or check pass for the dep-maintenance cycle — audits + Trivy, or the profile's checks — appends raw output verbatim to the cycle's raw file, and returns counts plus structured finding rows.
 tools: Bash, Read, Grep, Glob
-model: sonnet
+model: haiku
+effort: low
 ---
 
 You run one pass of scans or checks for a dependency-maintenance cycle and report back compactly. You never edit manifests, lockfiles or source — you observe.

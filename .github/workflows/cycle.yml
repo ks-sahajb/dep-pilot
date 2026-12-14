@@ -127,7 +127,9 @@ jobs:
           plugin_marketplaces: https://github.com/ks-sahajb/maintenance-skill.git
           plugins: dep-maintenance@maintenance-skill
           prompt: /dep-maintenance:run ${{ inputs.mode == 'apply-ticked' && 'apply-ticked' || 'unattended' }}
+          # Main thread on Sonnet; agents/*.md route the scanner to Haiku and triage to Opus.
           claude_args: |
+            --model sonnet
             --allowedTools "Bash,Read,Write,Edit,Glob,Grep,Agent,Task,WebFetch,WebSearch,Skill"
 
       - name: Check and package changes

@@ -39,6 +39,8 @@ Noisy work runs in subagents so its output never floods this context:
 | `dep-maintenance:dep-triage` | Research ONE minor/major finding, return a verdict JSON | 9 — one per finding, all in one message |
 | `dep-maintenance:dep-verifier` | Build, start, smoke-test the app (and its Docker image), run per-package probes | 4, 12 |
 
+Each agent's model matches its job: the scanner only runs commands and parses output (Haiku), the verifier has to judge screenshots and failures (Sonnet), triage does the online research and the risk call (Opus). Launch them by name without a `model` override.
+
 You keep the stateful work — bumps, overrides, reverts, deciding — because it edits the same files in sequence.
 
 ## Step 1 — Read the project
