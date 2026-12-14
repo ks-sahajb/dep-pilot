@@ -1,0 +1,39 @@
+# Copy to .github/workflows/dep-maintenance.yml in a project.
+# Secrets: CLAUDE_CODE_OAUTH_TOKEN (required), DEP_MAINTENANCE_ENV (optional dotenv lines for build/start).
+name: Dependency maintenance
+
+on:
+  schedule:
+    - cron: "0 22 23 * *" # 24th of each month, 03:30 IST
+  workflow_dispatch:
+  issue_comment:
+    types: [created]
+
+jobs:
+  cycle:
+    if: github.event_name != 'issue_comment'
+    concurrency: dep-maintenance
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ks-sahajb/maintenance-skill/.github/workflows/cycle.yml@main
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      DEP_MAINTENANCE_ENV: ${{ secrets.DEP_MAINTENANCE_ENV }}
+
+  apply-ticked:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      contains(github.event.comment.body, '@claude apply ticked') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    concurrency: dep-maintenance
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ks-sahajb/maintenance-skill/.github/workflows/cycle.yml@main
+    with:
+      mode: apply-ticked
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      DEP_MAINTENANCE_ENV: ${{ secrets.DEP_MAINTENANCE_ENV }}
