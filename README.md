@@ -27,7 +27,7 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 - **Needs your review** rows are checkboxes. Tick the ones to apply and comment `@claude apply ticked`.
 - Next month's run updates the same PR if it's still open: it re-runs from the base branch and carries ticked rows as approvals.
 - A run that can't finish opens a draft PR (or comments on the open one) whose first line starts with ⛔.
-- Ledger, gate sheet and raw scan output are attached to the workflow run as artifacts.
+- Ledger, gate sheet, raw scan output and Claude's transcript (`claude-transcript.json`) are attached to the workflow run as artifacts. On a public repo anyone with read access can download them.
 
 PRs opened with the workflow's `GITHUB_TOKEN` don't trigger other workflows; the cycle runs the checks itself and reports them in the PR.
 

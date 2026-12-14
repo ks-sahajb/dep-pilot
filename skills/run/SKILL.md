@@ -23,7 +23,7 @@ From `$ARGUMENTS`:
 | `unattended` | nobody (scheduled CI) | Steps 1, 3–15 | `$DEP_MAINTENANCE_OUT` |
 | `apply-ticked` | nobody (an `@claude apply ticked` comment) | Steps 1, 4, 10–15 on the ticked rows; Before counts come from the previous PR body | `$DEP_MAINTENANCE_OUT` |
 
-Unattended and apply-ticked never call `AskUserQuestion` and never stop to ask: every place marked *Unattended* says what to do instead. They also never commit, push or touch git branches — the workflow already put you on the right tree, and a later job commits what you leave in the working tree after checking every path against an allowlist.
+Unattended and apply-ticked never call `AskUserQuestion` and never stop to ask: every place marked *Unattended* says what to do instead. They run headless, so ending your turn ends the run: wait for every subagent and command to return before moving on, and finish only after Step 15 has written `pr-body.md`. They also never commit, push or touch git branches — the workflow already put you on the right tree, and a later job commits what you leave in the working tree after checking every path against an allowlist.
 
 In every mode the cycle edits only manifests, lockfiles, the overrides block, toolchain pins (`packageManager`, `.nvmrc`, a Dockerfile's Node base image) and the profile. A fix that needs a source edit is a held row.
 

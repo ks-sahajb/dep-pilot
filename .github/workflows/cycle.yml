@@ -119,6 +119,8 @@ jobs:
         uses: anthropics/claude-code-action@acfe7992852970efb4fee683d63d628e3e52df67 # v1.0.285
         env:
           DEP_MAINTENANCE_OUT: ${{ env.OUT }}
+          # Headless runs end when the model ends its turn; backgrounded subagents would die with it.
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
@@ -131,6 +133,7 @@ jobs:
       - name: Check and package changes
         if: ${{ !cancelled() }}
         run: |
+          cp "$RUNNER_TEMP/claude-execution-output.json" "$OUT/claude-transcript.json" 2>/dev/null || true
           git add -A
           if ! bash -c "$GUARD" > "$OUT/guard.txt" 2>&1; then
             cat "$OUT/guard.txt"
