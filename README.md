@@ -9,7 +9,7 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 | Path | What |
 |---|---|
 | `skills/run/` | The cycle (`/dep-maintenance:run`) and its references |
-| `agents/` | `dep-scanner`, `dep-triage`, `dep-verifier` subagents |
+| `agents/` | Subagents: `dep-scanner` and `dep-applier` (Haiku), `dep-verifier` (Sonnet), `dep-triage` (Opus) |
 | `.github/workflows/cycle.yml` | Reusable workflow — monthly run and `@claude apply ticked` |
 | `examples/dep-maintenance.yml` | The caller workflow a project copies |
 

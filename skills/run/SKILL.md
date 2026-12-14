@@ -38,10 +38,11 @@ Noisy work runs in subagents so its output never floods this context:
 | `dep-maintenance:dep-scanner` | Run audits + Trivy or the profile's checks, append verbatim to the raw file, return counts + finding rows | 3, 4, 7, 12, 14 |
 | `dep-maintenance:dep-triage` | Research ONE minor/major finding, return a verdict JSON | 9 — one per finding, all in one message |
 | `dep-maintenance:dep-verifier` | Build, start, smoke-test the app (and its Docker image), run per-package probes | 4, 12 |
+| `dep-maintenance:dep-applier` | Carry out one change order — edit, install, audit → scoped-pin loop, lockfile check, release-age exclusion — and return a receipt | 5, 6, 7, 8, 10, 11, 13 |
 
-Each agent's model matches its job: the scanner only runs commands and parses output (Haiku), the verifier has to judge screenshots and failures (Sonnet), triage does the online research and the risk call (Opus). Launch them by name without a `model` override.
+Each agent's model matches its job: the scanner and applier run commands and follow orders (Haiku), the verifier judges screenshots and failures (Sonnet), triage does the online research and the risk call (Opus). Launch them by name without a `model` override.
 
-You keep the stateful work — bumps, overrides, reverts, deciding — because it edits the same files in sequence.
+You are the **dispatcher**: you decide which package moves to which version and read the receipts; the applier does the edits and installs. Applier orders run one at a time and never alongside a scanner or verifier — they share the tree. Read an applier receipt's `status` per row, not its prose: anything other than `applied`, `caret_trap` or `release_age_excluded` becomes a held row with its `note`.
 
 ## Step 1 — Read the project
 
@@ -74,13 +75,11 @@ Frozen install (`references/package-managers.md`), then in parallel: `dep-scanne
 
 `npm-check-updates` moves patch and only patch, written as exact versions so the install can't walk a caret range into a minor:
 
-```bash
-npx --yes npm-check-updates --target patch --removeRange --packageManager <pm> [--workspaces --root]   # dry run
-```
+`dep-applier` op `patch-dry-run` returns the rows.
 
 Two kinds of row look like patches and aren't: a **0.x** package (its author may break on any bump) and a **prerelease** string (a newer beta hash is months of churn). Interactive: ask. *Unattended:* hold both back with `--reject` and list them as held rows.
 
-Apply with `-u`, install, then read the lockfile: every bumped package must resolve to exactly its target. One that landed higher is the caret trap — pin it and record it.
+Then `dep-applier` op `patch-apply` with the held rows as `reject`; it pins any caret-trap row to its exact target.
 
 **Done when:** every 0.x and prerelease row has an answer, and the applied set is a from → to table whose every "to" matches the lockfile.
 
@@ -90,13 +89,13 @@ Apply with `-u`, install, then read the lockfile: every bumped package must reso
 - `.nvmrc` / `.node-version` and every Dockerfile `FROM node:` → latest patch of their current major line, kept in sync with each other.
 - GitHub Actions `uses:` not pinned to a commit SHA → list them in the report as **suggested** pins with the SHA (`git ls-remote`); don't edit workflow files — the CI token can't push them.
 
-Install after, so a Node or package-manager patch that breaks the tree shows up as a regression in Step 12.
+All three are one `dep-applier` op `toolchain`; it installs after, so a Node or package-manager patch that breaks the tree shows up as a regression in Step 12.
 
 **Done when:** each pin is at its latest patch or recorded as already current.
 
 ## Step 7 — Scan and classify
 
-Re-derive the overrides block (`references/chain-fixes.md`): snapshot it, empty it, install, then `dep-scanner` with heading `Bare`, mode `scans`.
+Re-derive the overrides block (`references/chain-fixes.md`): `dep-applier` op `empty-overrides` (keep its snapshot), then `dep-scanner` with heading `Bare`, mode `scans`.
 
 Per advisory record: installed version, every fixed version the scanners name, the **target** (lowest fixed version on the installed major line), the **chain**, direct versus nested, and the bump class:
 
@@ -110,7 +109,7 @@ Classify a returning finding against its old pinned version, not the bare one �
 
 ## Step 8 — Apply patch fixes
 
-Direct: bump the spec to the exact target. Nested: a chain-scoped override in the file the installed package manager reads (`references/package-managers.md`). Install, re-audit, repeat until the package stops appearing — five parents for one package is ordinary.
+One `dep-applier` op `apply` with every patch-class row (`kind` direct or nested, with its chains). It loops install → audit → chain-scoped pin until each package stops appearing.
 
 A pin from the snapshot that no finding brought back stays out: it's **retired**, with why.
 
@@ -137,13 +136,13 @@ Interactive: write the gate sheet to `$OUT/${STAMP}-gate-sheet.html` (design: `r
 
 *apply-ticked:* apply exactly the rows ticked in `$DEP_MAINTENANCE_PR_BODY` — re-read each row's target from the body, nothing else moves.
 
-Apply: direct deps by setting the spec to the exact version, workspace members in their own directory, nested via scoped override. Install after each group and re-audit — moving versions reshapes the chains. Then read the manifest diff for anything unapproved; `packageManager` drifting to the locally installed version is the usual stowaway — revert it unless Step 6 set it.
+Apply them with one `dep-applier` op `apply`. Then read the manifest diff yourself for anything you didn't order — the receipt's `stowaways_reverted` should already explain any.
 
 **Done when:** every approved row is installed at its target and nothing unapproved moved.
 
 ## Step 11 — Fresh-fix guard
 
-For every target from Steps 5, 8 and 10, the lockfile must hold exactly that version. A security release younger than the package manager's release-age gate installs an older version or fails (`references/package-managers.md`). For each one: add a single-version exclusion where the package manager supports it, else hold the row with the publish date. Install-failure codes get their own row and reason, never a bare "install failed".
+Collect every receipt row from Steps 5, 8 and 10: each target is `applied`, `release_age_excluded` (note it in the report) or held with the receipt's `note` — a `release_age_blocked` row carries its publish date, an `install_failed` row its error code, never a bare "install failed".
 
 **Done when:** every target is installed at its target, excluded with a note, or held with the reason.
 
@@ -155,7 +154,7 @@ In parallel: `dep-scanner` (heading `After`, mode `checks`) and `dep-verifier` (
 
 ## Step 13 — Revert regressions
 
-For each regression: revert the package the verifier names, reinstall, re-run Step 12. Repeat until zero regressions. Each reverted package becomes a held row carrying the failing check. If reverting everything this cycle moved doesn't clear it, the regression is environmental — say so with evidence.
+For each regression: `dep-applier` op `revert` for the package the verifier names (target = its version on the base), then re-run Step 12. Repeat until zero regressions. Each reverted package becomes a held row carrying the failing check. If reverting everything this cycle moved doesn't clear it, the regression is environmental — say so with evidence.
 
 **Done when:** zero regressions remain.
 
