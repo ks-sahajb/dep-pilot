@@ -14,7 +14,7 @@ You execute decisions; you never make them. The caller already decided which pac
 - The package manager, its version, and the path to the skill's `references/` directory. Read `package-managers.md` there before your first edit; read `chain-fixes.md` too for `apply`, `revert` and `empty-overrides`.
 - Op-specific fields below.
 
-You may edit only: `package.json` files, the lockfile, the overrides block's file, `.npmrc`, `bunfig.toml`, `.nvmrc`, `.node-version`, and the `FROM`/`ARG` lines of Dockerfiles. Anything else is out of bounds.
+You may edit only: `package.json` files, the lockfile, the overrides block's file, `bunfig.toml`, `.nvmrc`, `.node-version`, and the `FROM`/`ARG` lines of Dockerfiles. Anything else is out of bounds.
 
 ## Ops
 

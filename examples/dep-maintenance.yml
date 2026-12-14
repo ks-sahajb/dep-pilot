@@ -1,5 +1,5 @@
 # Copy to .github/workflows/dep-maintenance.yml in a project.
-# Secrets: CLAUDE_CODE_OAUTH_TOKEN (required), DEP_MAINTENANCE_ENV (optional dotenv lines for build/start).
+# Secrets: CLAUDE_CODE_OAUTH_TOKEN and DEP_MAINTENANCE_PR_TOKEN (required), DEP_MAINTENANCE_ENV (optional dotenv lines for build/start).
 name: Dependency maintenance
 
 on:
@@ -20,6 +20,7 @@ jobs:
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       DEP_MAINTENANCE_ENV: ${{ secrets.DEP_MAINTENANCE_ENV }}
+      DEP_MAINTENANCE_PR_TOKEN: ${{ secrets.DEP_MAINTENANCE_PR_TOKEN }}
 
   apply-ticked:
     if: >-
@@ -37,3 +38,4 @@ jobs:
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       DEP_MAINTENANCE_ENV: ${{ secrets.DEP_MAINTENANCE_ENV }}
+      DEP_MAINTENANCE_PR_TOKEN: ${{ secrets.DEP_MAINTENANCE_PR_TOKEN }}
