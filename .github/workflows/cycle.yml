@@ -134,6 +134,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cp "$RUNNER_TEMP/claude-execution-output.json" "$OUT/claude-transcript.json" 2>/dev/null || true
+          # No report means Claude stopped early; surface its own last words (usage limit, auth, crash).
+          if [ ! -s "$OUT/pr-body.md" ] && [ -s "$OUT/claude-transcript.json" ]; then
+            why=$(jq -r '[.[] | select(.type=="result")] | last | .result // empty' "$OUT/claude-transcript.json" | head -c 500)
+            echo "⛔ Not completed — Claude stopped before writing its report: ${why:-no reason given}. Transcript and partial raw output are in the run artifacts." > "$OUT/pr-body.md"
+          fi
           git add -A
           if ! bash -c "$GUARD" > "$OUT/guard.txt" 2>&1; then
             cat "$OUT/guard.txt"
@@ -199,7 +204,8 @@ jobs:
           fi
 
           changed=false
-          if [ -s "$OUT/changes.patch" ]; then
+          # A failed run's changes are partial and unverified: report them, never ship them.
+          if [ -s "$OUT/changes.patch" ] && [ "$failed" = false ]; then
             git apply --index --binary "$OUT/changes.patch"
             bash -c "$GUARD"
             git diff --cached --quiet || changed=true
