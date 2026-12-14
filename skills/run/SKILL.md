@@ -138,7 +138,9 @@ Interactive: write the gate sheet to `$OUT/${STAMP}-gate-sheet.html` (design: `r
 
 Apply them with one `dep-applier` op `apply`. Then read the manifest diff yourself for anything you didn't order — the receipt's `stowaways_reverted` should already explain any.
 
-**Done when:** every approved row is installed at its target and nothing unapproved moved.
+A row's target is the lowest fixed version; order it at the **latest patch of that target's minor line** (`npm view <pkg> versions`), as Step 5 would on the old line. Note the bump in the row when they differ.
+
+**Done when:** every approved row is installed at its target's latest patch and nothing unapproved moved.
 
 ## Step 11 — Fresh-fix guard
 
