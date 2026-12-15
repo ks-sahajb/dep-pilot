@@ -2,39 +2,52 @@
 
 A Claude Code plugin (`dep-maintenance`) that runs a monthly dependency-security cycle on any npm, pnpm, yarn or bun repo and reports it as one pull request.
 
-What a cycle does: scans the base branch, bumps patch releases, re-derives overrides, researches every minor/major fix in parallel, applies what's safe, proves the app still builds and serves against a baseline, reverts any regression, and writes a PR whose first line is the verdict. Majors are always held for a human. The full step list is in [`skills/run/SKILL.md`](skills/run/SKILL.md).
+What a cycle does: scans the base branch, bumps patch releases, re-derives overrides, builds a **version ladder** for every vulnerable package (one rung per fix version, each saying which advisories it clears), researches the risky rungs in parallel, applies the highest rung that's safe, proves the app still builds and serves against a baseline, reverts any regression, and writes a PR whose first line is the verdict. Major rungs are always held for a human. The full step list is in [`skills/run/SKILL.md`](skills/run/SKILL.md).
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `skills/run/` | The cycle (`/dep-maintenance:run`) and its references |
-| `agents/` | Subagents: `dep-scanner` and `dep-applier` (Haiku), `dep-verifier` (Sonnet), `dep-triage` (Opus) |
+| `skills/run/SKILL.md` | The cycle (`/dep-maintenance:run`) |
+| `skills/run/references/` | Package-manager differences, overrides, profile template, report format, verification, ledger design |
+| `skills/run/scripts/` | Deterministic parts: `ladder.mjs` (findings → rungs), `ticks.mjs` (PR ticks → orders), `guard.sh` (allowlist), `test.mjs` (self-checks) |
+| `agents/` | `dep-scanner` and `dep-applier` (Haiku), `dep-verifier` (Sonnet), `dep-triage` (Sonnet; Opus for prod high/critical) |
 | `.github/workflows/cycle.yml` | Reusable workflow — monthly run and `@claude apply ticked` |
+| `.github/workflows/lint.yml` | actionlint, shellcheck and the script self-checks on every push |
 | `examples/dep-maintenance.yml` | The caller workflow a project copies |
 
 ## Add it to a project
 
-1. Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`.
-2. Add repo secrets:
-   - `CLAUDE_CODE_OAUTH_TOKEN` — from `claude setup-token` (valid one year; every cron stops when it expires).
-   - `DEP_MAINTENANCE_PR_TOKEN` — a fine-grained personal access token from someone with write access, scoped to this repo with **Contents** and **Pull requests** read/write. The PR is opened as that person: `claude-code-action` blocks `npm`/`node` on PRs by authors without write access (bots included), which would leave `@claude apply ticked` unable to install. Only the publish job sees it, and that job runs no model. When it expires, publishing fails until it's replaced.
-   - `DEP_MAINTENANCE_ENV` — optional; dotenv lines the build and start need, e.g. a staging CMS URL. Single-line values only.
-3. If the org restricts which actions may run, allow `ks-sahajb/maintenance-skill`, `anthropics/claude-code-action` and the `actions/*` ones.
-4. Run it once from the Actions tab. The first run drafts `.github/dep-maintenance.md` (the project profile) and ships it in the PR — correct the `(guessed)` fields there.
+1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.1.0` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
+2. **Claude auth — one of:**
+   - `ANTHROPIC_API_KEY` — **for org and shared repos.** Billed per use from the org's Console account, no 5-hour window, and no dependency on one person's subscription.
+   - `CLAUDE_CODE_OAUTH_TOKEN` — from `claude setup-token`, for personal repos. Runs share that person's subscription usage window and stop when the token expires (one year) or the plan changes.
+3. **`DEP_MAINTENANCE_PR_TOKEN`** — a fine-grained personal access token of someone with write access, scoped to **this repo only**, with **Contents** and **Pull requests** read/write. The PR is opened as that person: `claude-code-action` blocks `npm`/`node` on PRs whose author lacks write access (bots included), which would leave `@claude apply ticked` unable to install. Only the publish job sees it, and that job runs no model. Also, the project's own CI runs on the PR, as it would for any human PR.
+4. **`DEP_MAINTENANCE_ENV`** — optional dotenv lines the build and start need, e.g. a staging CMS URL. Single-line values only. **Non-secret values only**: the build runs in the model's shell, so the model can read them.
+5. **Org settings** (org repos): if the org restricts actions, allow `ks-sahajb/maintenance-skill`, `anthropics/claude-code-action` and the `actions/*` ones.
+6. **Profile.** Commit `.github/dep-maintenance.md` (template: `skills/run/references/profile.md`), or let the first run draft it and correct its `(guessed)` fields in the PR.
+7. **First run** from the Actions tab (`workflow_dispatch`), then check the PR.
+
+Put the token expiry dates in a calendar: an expired PAT stops publishing, an expired OAuth token stops the run.
 
 ## Using the PR
 
-- **Needs your review** rows are checkboxes. Tick the ones to apply and comment `@claude apply ticked`.
-- Next month's run updates the same PR if it's still open: it re-runs from the base branch and carries ticked rows as approvals.
+- Every package with a choice is a **ladder**: one checkbox per rung, its applied rung ticked. **Tick one rung per package** and comment `@claude apply ticked`. Ticking a lower rung backs off; what it leaves open moves to Carried. Two ticks on one package: that package is left alone and the PR says so.
+- Next month's run updates the same PR if it's still open: it re-runs from the base branch and carries ticked rungs as approvals.
 - A run that can't finish opens a draft PR (or comments on the open one) whose first line starts with ⛔.
 - Ledger, gate sheet, raw scan output and Claude's transcript (`claude-transcript.json`) are attached to the workflow run as artifacts. On a public repo anyone with read access can download them.
 
-Because the PR is opened with a personal token, the project's own CI runs on it like any other PR.
-
 ## Safety
 
-The model runs with a read-only token. A second job, with no model, re-checks that every changed path is a manifest, lockfile, overrides file, Node/package-manager pin, Dockerfile `FROM`/`ARG` line or the profile, then commits and pushes. Within those files it also rejects any `package.json` change outside the dependency maps, overrides and `packageManager` (so never `scripts`), package-manager config keys that run code or change the registry, and lockfile downloads from anywhere but the public npm registry. Anything else fails the run. A repo that installs from a private registry fails that last check until its registry is added to `GUARD`.
+- **Two jobs.** The model runs in `run` with a read-only token, a credential-scrubbed shell (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`), and `git commit`/`git push`/`gh` denied. `publish` holds the write token and runs no model.
+- **Allowlist guard** (`skills/run/scripts/guard.sh`), run in both jobs: every changed path must be a manifest, lockfile, overrides file, Node/package-manager pin, Dockerfile `FROM`/`ARG` line or the profile. Within those files it also rejects any `package.json` change outside the dependency maps, overrides and `packageManager` (so never `scripts`), package-manager config keys that run code or change the registry, and lockfile downloads from anywhere but the public npm registry. A repo that installs from a private registry fails that last check until its registry is added to the guard.
+- **Pinned everything.** Actions by commit SHA, the plugin by the caller's tag, Trivy and actionlint by version and checksum, `npm-check-updates` and Playwright by version.
+- **Limits.** `--max-turns` on the main thread (input `max_turns`, default 200), `maxTurns` on every agent, a job timeout (default 240 minutes), and a cap of 3 revert rounds.
+- **Loops.** Comment-triggered runs skip closed PRs and the workflow's own comments.
+
+## Releasing
+
+Push to `main`, wait for `lint` to pass, then tag: `git tag v1.x.y && git push origin v1.x.y`. Projects move to it by editing the tag in their caller workflow — so a bad push never reaches a project by itself.
 
 ## Local use
 
@@ -43,4 +56,4 @@ claude plugin marketplace add ~/code/testing/maintenance-skill
 claude plugin install dep-maintenance@maintenance-skill
 ```
 
-Then `/dep-maintenance:run` in a project: interactive, asks about held rows, writes reports to `maintenance-reports/` and commits to a local `deps/maintenance-YYYY-MM` branch.
+Then `/dep-maintenance:run` in a project: interactive, asks about each ladder, writes reports to `maintenance-reports/` and commits to a local `deps/maintenance-YYYY-MM` branch.

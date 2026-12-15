@@ -1,5 +1,7 @@
 # Ledger design
 
+Contents: [Tokens](#tokens) · [Type](#type) · [Structure](#structure) · [Theming](#theming) · [Sections](#sections) · [The gate sheet](#the-gate-sheet)
+
 The visual treatment for the cycle ledger (a local HTML file, not a published Artifact). The ledger is **read as outcomes, not as a story** — a
 team scanning for what moved, what broke, and what's still open. So it gets a utilitarian-technical
 treatment: real typographic hierarchy and a considered palette, no hero, no flourish.
@@ -107,7 +109,7 @@ carries.
 ## The gate sheet
 
 The same tokens and the same three type roles, and local in the same way — written to
-`maintenance-reports/${STAMP}-gate-sheet.html`, never published. What differs is when it is read:
+`$OUT/${STAMP}-gate-sheet.html`, never published. What differs is when it is read:
 *before* the cycle acts, not after. Three consequences:
 
 - **No scoreboard.** Nothing has happened yet. The sheet opens on the count of rows awaiting a
@@ -116,6 +118,9 @@ The same tokens and the same three type roles, and local in the same way — wri
   Give the recommended answer a pill of its own — `apply` / `hold` / `decline` — in the same
   accent/amber/red that encodes state everywhere else, so the sheet's default reads at a glance
   and the reader is only looking for the rows they want to overturn.
+- **One block per package, its ladder inside.** Each rung is a line with its version, class, what it
+  clears and triage's verdict; the recommended rung carries the pill. A reader choosing a lower
+  rung sees at once which advisories that leaves open.
 - **Rows must survive being read out of order.** The reader jumps to whichever package they care
   about, so no row may lean on a sentence in the row above it. Repeat the chain, repeat the
   severity, and never write "same as above".

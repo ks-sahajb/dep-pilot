@@ -1,17 +1,19 @@
 ---
 name: run
-description: Monthly dependency-security cycle for any npm, pnpm, yarn or bun repo — scan, bump by bump class, triage risky bumps, verify against a baseline, report as one PR.
+description: Runs the monthly dependency-security cycle on an npm, pnpm, yarn or bun repo — scans, bumps each vulnerable package along a version ladder by bump class, triages risky bumps, verifies against a baseline, and reports one PR. Use when the scheduled dep-maintenance workflow fires, when a maintenance PR gets an `@claude apply ticked` comment, or when someone runs the cycle by hand.
 argument-hint: "[unattended | apply-ticked]"
 disable-model-invocation: true
 ---
 
 # Dependency maintenance cycle
 
-Runs in the project root it's invoked from.
+Runs in the project root it's invoked from. `SKILL_DIR` is this skill's base directory; its `scripts/` and `references/` are used below.
 
-One idea drives every decision: the **bump class** of a finding — the distance from the installed version to the lowest fixed version on its own major line. Patch class applies itself. Minor class applies when triage clears it. Major class is always **held** for a human. A finding still open at the end because its fix was too risky is a success, provided it's recorded and **carried**.
+Three ideas drive every decision:
 
-The second idea is the **baseline**: what already passes before the cycle touches anything. A check that fails identically at baseline and after is **pre-existing**; one that flips from pass to fail is a **regression** this cycle caused. A regression is never shipped.
+- **Ladder.** A vulnerable package can have several advisories, each fixed in a different version. `scripts/ladder.mjs` turns them into **rungs**: the lowest version clearing each advisory, plus the newest patch on the line that clears them all. Each rung records what it clears. The **default rung** is that newest patch on the clear-all line.
+- **Bump class**, per rung — its distance from the installed version: patch, minor or major (on 0.x a minor counts as major). Patch rungs apply themselves. Minor rungs apply when triage clears them. Major rungs are always **held** for a human. The cycle applies the **highest rung the rules allow on their own**; higher rungs go to the reviewer with what they'd still clear. An advisory still open at the end because its fix was too risky is a success, provided it's recorded and **carried**.
+- **Baseline**: what already passes before the cycle touches anything. A check that fails identically at baseline and after is **pre-existing**; one that flips from pass to fail is a **regression** this cycle caused. A regression is never shipped.
 
 ## Mode
 
@@ -21,37 +23,45 @@ From `$ARGUMENTS`:
 |---|---|---|---|
 | *(empty)* — **interactive** | you, at the terminal | Steps 1–16 | `maintenance-reports/`, a local branch and commit |
 | `unattended` | nobody (scheduled CI) | Steps 1, 3–15 | `$DEP_MAINTENANCE_OUT` |
-| `apply-ticked` | nobody (an `@claude apply ticked` comment) | Steps 1, 4, 10–15 on the ticked rows; Before counts come from the previous PR body | `$DEP_MAINTENANCE_OUT` |
+| `apply-ticked` | nobody (an `@claude apply ticked` comment) | Steps 1, 4, 10–15 on the ticked rungs; Before counts come from the previous PR body | `$DEP_MAINTENANCE_OUT` |
 
-Unattended and apply-ticked never call `AskUserQuestion` and never stop to ask: every place marked *Unattended* says what to do instead. They run headless, so ending your turn ends the run: wait for every subagent and command to return before moving on, and finish only after Step 15 has written `pr-body.md`. They also never commit, push or touch git branches — the workflow already put you on the right tree, and a later job commits what you leave in the working tree after checking every path against an allowlist.
+Unattended and apply-ticked run headless:
 
-In every mode the cycle edits only manifests, lockfiles, the overrides block, toolchain pins (`packageManager`, `.nvmrc`, a Dockerfile's Node base image) and the profile. A fix that needs a source edit is a held row.
+- They answer every question themselves: each place marked *Unattended* says what to do instead of asking.
+- Ending your turn ends the run. Wait for every subagent and command to return before moving on, and finish only after Step 15 has written `pr-body.md`.
+- **When a step can't finish**, go straight to Step 15 and write `pr-body.md` with a ⛔ verdict naming that step and the reason, plus whatever sections you already have. Then stop.
+- The workflow already put you on the right tree, and a later job commits what you leave in the working tree after checking every path against an allowlist. So leave git alone: no commit, push or branch change (the workflow denies them anyway).
 
-`OUT` = `$DEP_MAINTENANCE_OUT` if set, else `maintenance-reports/`. `STAMP=$(date +%Y-%m)`. Every raw scan and check lands in `$OUT/${STAMP}-raw-output.md`, appended section by section by the agents.
+In every mode the cycle edits only manifests, lockfiles, the overrides block, toolchain pins (`packageManager`, `.nvmrc`, a Dockerfile's Node base image) and the profile. A fix that needs a source edit is a held rung.
+
+`OUT` = `$DEP_MAINTENANCE_OUT` if set, else `maintenance-reports/`. `STAMP` = `$DEP_MAINTENANCE_STAMP` if set, else `$(date -u +%Y-%m)`. Every raw scan and check lands in `$OUT/${STAMP}-raw-output.md`, appended section by section by the agents.
 
 ## Who does what
 
-Noisy work runs in subagents so its output never floods this context:
+Noisy work runs in subagents so its output never floods this context. Arithmetic runs in scripts so no model has to do it.
 
-| Agent | Job | Steps |
+| Who | Job | Steps |
 |---|---|---|
-| `dep-maintenance:dep-scanner` | Run audits + Trivy or the profile's checks, append verbatim to the raw file, return counts + finding rows | 3, 4, 7, 12, 14 |
-| `dep-maintenance:dep-triage` | Research ONE minor/major finding, return a verdict JSON | 9 — one per finding, all in one message |
-| `dep-maintenance:dep-verifier` | Build, start, smoke-test the app (and its Docker image), run per-package probes | 4, 12 |
-| `dep-maintenance:dep-applier` | Carry out one change order — edit, install, audit → scoped-pin loop, lockfile check, release-age exclusion — and return a receipt | 5, 6, 7, 8, 10, 11, 13 |
+| `dep-maintenance:dep-scanner` (Haiku) | Run audits + Trivy or the profile's checks, append verbatim to the raw file, return counts + finding rows | 3, 4, 7, 12, 14 |
+| `dep-maintenance:dep-triage` (Sonnet; Opus per Step 9) | Read one package's changelog across its ladder, return per-rung verdicts | 9 — one per package, all in one message |
+| `dep-maintenance:dep-verifier` (Sonnet) | Build, start, smoke-test the app (and its Docker image), run per-package probes | 4, 12 |
+| `dep-maintenance:dep-applier` (Haiku) | Carry out one change order — edit, install, audit → scoped-pin loop, lockfile check, release-age exclusion — and return a receipt | 5, 6, 7, 8, 10, 11, 13 |
+| `scripts/ladder.mjs` | Findings → rungs, classes, what each clears, default rung | 7 |
+| `scripts/ticks.mjs` | PR body → ticked rungs, conflicts | 1, 10 |
 
-Each agent's model matches its job: the scanner and applier run commands and follow orders (Haiku), the verifier judges screenshots and failures (Sonnet), triage does the online research and the risk call (Sonnet, escalated to Opus per Step 9). Launch the others by name without a `model` override.
+You are the **dispatcher**: you decide which package moves to which version and read the receipts; the applier does the edits and installs. Launch agents by name; pass a `model` only where Step 9 says so. Applier orders run one at a time and never alongside a scanner or verifier — they share the tree. Read an applier receipt's `status` per row, not its prose: anything other than `applied`, `caret_trap` or `release_age_excluded` becomes a held rung with its `note`.
 
-You are the **dispatcher**: you decide which package moves to which version and read the receipts; the applier does the edits and installs. Applier orders run one at a time and never alongside a scanner or verifier — they share the tree. Read an applier receipt's `status` per row, not its prose: anything other than `applied`, `caret_trap` or `release_age_excluded` becomes a held row with its `note`.
+Every applier and scanner order carries `$OUT/pm.json` (Step 1), so they run the exact commands you resolved instead of looking them up.
 
 ## Step 1 — Read the project
 
 1. **Profile.** Read `.github/dep-maintenance.md`. Missing → draft it from `references/profile.md` by reading `package.json` scripts, the Dockerfile, `.nvmrc`, CI files and `.env.example`; mark every guessed field `(guessed)`. Interactive: show it and ask for corrections. *Unattended:* keep the draft — it ships in the PR for review.
 2. **Package manager.** Detect it and its version per `references/package-managers.md`, install exactly the version `packageManager` declares, and run each audit command's `--help` once so the flags you use exist in this version.
-3. **Node.** The running Node must satisfy `engines.node` and `.nvmrc`. Interactive: name the version to switch to and stop. *Unattended:* ⛔ verdict (Step 15) and stop.
-4. **Previous PR.** If `$DEP_MAINTENANCE_PR_BODY` points at a file, it's the open maintenance PR's body. Its ticked rows are approvals still owed; its unticked held rows are context for triage. apply-ticked mode works from exactly this file.
+3. **Commands.** Write `$OUT/pm.json` with the exact strings for this repo, taken from `references/package-managers.md` and checked against `--help`: `{"pm", "version", "install", "frozen_install", "audit_prod", "audit_dev", "why", "lockfile", "override_file", "override_form", "ncu_workspaces": true|false, "release_age_exclude"}`. `override_form` is one worked example for this manager, e.g. npm `{"next": {"postcss": "8.5.23"}}`.
+4. **Node.** The running Node must satisfy `engines.node` and `.nvmrc`. Interactive: name the version to switch to and stop. *Unattended:* ⛔ verdict and stop.
+5. **Previous PR.** If `$DEP_MAINTENANCE_PR_BODY` points at a file, it's the open maintenance PR's body. Run `node $SKILL_DIR/scripts/ticks.mjs "$DEP_MAINTENANCE_PR_BODY" > $OUT/ticks.json`: its `apply` rows are approvals still owed, its `conflicts` get a ⚠️ line in this cycle's report, and the body's unticked rungs are context for triage. apply-ticked mode works from exactly this file.
 
-**Done when:** profile, package manager, version and Node are known, and any previous PR body is parsed into ticked and unticked rows.
+**Done when:** profile, `pm.json` and Node are settled, and any previous PR body is parsed into `ticks.json`.
 
 ## Step 2 — Branch (interactive only)
 
@@ -67,96 +77,102 @@ You are the **dispatcher**: you decide which package moves to which version and 
 
 ## Step 4 — Baseline
 
-Frozen install (`references/package-managers.md`), then in parallel: `dep-scanner` (heading `Baseline`, mode `checks`) and `dep-verifier` (label `baseline`).
+`frozen_install`, then in parallel: `dep-scanner` (heading `Baseline`, mode `checks`) and `dep-verifier` (label `baseline`).
 
 **Done when:** both returned and every baseline failure is recorded as pre-existing — not fixed.
 
 ## Step 5 — Patch pass
 
-`npm-check-updates` moves patch and only patch, written as exact versions so the install can't walk a caret range into a minor:
+Moves every dependency to the newest patch of its current line, written as exact versions so the install can't walk a caret range into a minor. `dep-applier` op `patch-dry-run` returns the rows.
 
-`dep-applier` op `patch-dry-run` returns the rows.
+Two kinds of row look like patches and aren't: a **0.x** package (its author may break on any bump) and a **prerelease** string (a newer beta hash is months of churn). Interactive: ask. *Unattended:* hold both back and list them as held rungs.
 
-Two kinds of row look like patches and aren't: a **0.x** package (its author may break on any bump) and a **prerelease** string (a newer beta hash is months of churn). Interactive: ask. *Unattended:* hold both back with `--reject` and list them as held rows.
-
-Then `dep-applier` op `patch-apply` with the held rows as `reject`; it pins any caret-trap row to its exact target.
+Then `dep-applier` op `patch-apply` with those rows as `reject`; it pins any caret-trap row to its exact target.
 
 **Done when:** every 0.x and prerelease row has an answer, and the applied set is a from → to table whose every "to" matches the lockfile.
 
 ## Step 6 — Toolchain refresh
 
-- `packageManager` → latest patch of its current major, with its `+sha512.<hex>` hash from the registry's `dist.integrity`.
-- `.nvmrc` / `.node-version` and every Dockerfile `FROM node:` → latest patch of their current major line, kept in sync with each other.
-- GitHub Actions `uses:` not pinned to a commit SHA → list them in the report as **suggested** pins with the SHA (`git ls-remote`); don't edit workflow files — the CI token can't push them.
+One `dep-applier` op `toolchain`:
 
-All three are one `dep-applier` op `toolchain`; it installs after, so a Node or package-manager patch that breaks the tree shows up as a regression in Step 12.
+- `packageManager` → latest patch of its current major, with its `+sha512.<hex>` hash.
+- `.nvmrc` / `.node-version` and every Dockerfile `FROM node:` → latest patch of their current major line, kept in sync with each other.
+- GitHub Actions `uses:` not pinned to a commit SHA → listed in the report as **suggested** pins; workflow files stay untouched — the CI token can't push them.
+
+It installs after, so a Node or package-manager patch that breaks the tree shows up as a regression in Step 12.
 
 **Done when:** each pin is at its latest patch or recorded as already current.
 
-## Step 7 — Scan and classify
+## Step 7 — Scan and build ladders
 
-Re-derive the overrides block (`references/chain-fixes.md`): `dep-applier` op `empty-overrides` (keep its snapshot), then `dep-scanner` with heading `Bare`, mode `scans`.
+Re-derive the overrides block (`references/chain-fixes.md`): `dep-applier` op `empty-overrides` (keep its snapshot), then `dep-scanner` with heading `Bare`, mode `scans`. Write its `findings` to `$OUT/findings.json`, then:
 
-Per advisory record: installed version, every fixed version the scanners name, the **target** (lowest fixed version on the installed major line), the **chain**, direct versus nested, and the bump class:
+```bash
+node "$SKILL_DIR/scripts/ladder.mjs" "$OUT/findings.json" > "$OUT/ladders.json"
+```
 
-- **Patch** → Step 8.
-- **Minor or major** → Step 9.
-- **No fix published** (`<0.0.0`, Trivy status `affected`) → carried.
+One entry per package and installed version, with `rungs` (version, class, what it clears), `default`, `chains`, `direct`, `tree` and `carried` (advisories with no fix published). Route each package by its rungs:
 
-Classify a returning finding against its old pinned version, not the bare one — see `references/chain-fixes.md`.
+- **Has a patch rung** → Step 8 applies the highest one.
+- **Has a minor or major rung** → Step 9.
+- **No rungs** → carried.
 
-**Done when:** every advisory carries installed, target, chain, bump class and a route.
+A finding that came back after its pin was emptied: when its old pin sat above the bare-tree version, run the script with the old pinned version as `installed`, so its classes aren't inflated — see `references/chain-fixes.md`.
 
-## Step 8 — Apply patch fixes
+**Done when:** `ladders.json` covers every finding, and every package has a route.
 
-One `dep-applier` op `apply` with every patch-class row (`kind` direct or nested, with its chains). It loops install → audit → chain-scoped pin until each package stops appearing.
+## Step 8 — Apply patch rungs
+
+One `dep-applier` op `apply` with, per package, its **highest patch rung** (`kind` direct or nested, with its chains). It loops install → audit → chain-scoped pin until each package stops appearing for the advisories that rung clears.
 
 A pin from the snapshot that no finding brought back stays out: it's **retired**, with why.
 
-**Done when:** each patch-class package is gone from the prod audit, every new pin is chain-scoped (or flagged where the package manager can't scope), and every retired pin has a reason.
+**Done when:** each applied rung resolves in the lockfile, every new pin is chain-scoped (or flagged where the package manager can't scope), and every retired pin has a reason.
 
 ## Step 9 — Triage
 
-Launch one `dep-triage` per minor/major finding, **all in a single message**. Pass `model: "opus"` only for a row that is prod-tree **and** high or critical — the risk call a reviewer will act on. Every other row (dev-only, moderate, low) runs on the agent's default. Group dev-only rows that share a parent (eslint's tree, a test runner's tree) into one triage agent. Give each: package, installed, target, class, severity, advisory ids, chains, the bare-tree version where it differs, and the previous PR's row for it if there was one. Each returns `auto-apply`, `needs-human` or `carry`, with `shipped`, `risk`, `reachability`, `blast_radius`, `codemod`, `reason` and a `probe`.
+Launch one `dep-triage` per package with a minor or major rung, **all in a single message**. Pass `model: "opus"` only for a package that is prod-tree **and** has a high or critical advisory — the risk call a reviewer will act on. Group dev-only packages that share a parent (eslint's tree, a test runner's tree) into one agent. Give each its `ladders.json` entry, the advisory ids and severities, the bare-tree version where it differs, and the previous PR's rungs for it if there were any.
+
+Triage reads the changelog **once**, from installed to the top rung, tags each notable change with the version it lands in, and returns a verdict per rung.
 
 Rules that override any verdict:
 
-- **Major class is held**, whatever the verdict.
+- **Major rungs are held**, whatever the verdict.
 - **A dropped pin is re-pinned at its old value**, never left empty — an empty entry rolls the tree back.
-- **A high-severity, request-reachable row that is held is `urgent`** and leads the report.
-- **A ticked row in the previous PR is approved** — it applies this cycle like an auto-apply row.
+- **A package with a high-severity, request-reachable advisory that the applied rung leaves open is `urgent`** and leads the report.
+- **A ticked rung in the previous PR is approved** — it applies this cycle like an auto-apply rung.
 
-**Done when:** every minor and major row has a verdict and a route.
+**Done when:** every minor and major rung has a verdict.
 
-## Step 10 — Apply cleared minors
+## Step 10 — Apply cleared rungs
 
-Interactive: write the gate sheet to `$OUT/${STAMP}-gate-sheet.html` (design: `references/ledger-design.md`), hand over the path, then ask with `AskUserQuestion` checkboxes (`multiSelect`, ≤4 questions × 4 options per call). Confirm once more before skipping an urgent row or declining a row whose pin already exists.
+Per package, the rung to install:
 
-*Unattended:* apply the auto-apply and previously-ticked rows; everything else is held. Still write the gate sheet.
-
-*apply-ticked:* apply exactly the rows ticked in `$DEP_MAINTENANCE_PR_BODY` — re-read each row's target from the body, nothing else moves.
+- *Unattended:* the highest rung that is either patch class or minor with `auto-apply`, or a rung ticked in the previous PR — when that's above what Step 8 applied. Still write the gate sheet.
+- *Interactive:* write the gate sheet to `$OUT/${STAMP}-gate-sheet.html` (design: `references/ledger-design.md`) and hand over the path. Then ask with `AskUserQuestion`, one question per package, its rungs as options (≤4: the unattended pick, the default rung, the lowest rung clearing every high/critical, and the top rung), each labelled with what it clears and its class. Confirm once more before skipping an urgent package or declining a rung whose pin already exists.
+- *apply-ticked:* exactly `ticks.json` → `apply`. A rung below the applied one is installed as ticked too; the advisories it no longer clears move to **Carried** marked "backed off by you". A package in `conflicts` is left as it is.
 
 Apply them with one `dep-applier` op `apply`. Then read the manifest diff yourself for anything you didn't order — the receipt's `stowaways_reverted` should already explain any.
 
-A row's target is the lowest fixed version; order it at the **latest patch of that target's minor line** (`npm view <pkg> versions`), as Step 5 would on the old line. Note the bump in the row when they differ.
-
-**Done when:** every approved row is installed at its target's latest patch and nothing unapproved moved.
+**Done when:** every approved rung is installed at exactly its version and nothing unapproved moved.
 
 ## Step 11 — Fresh-fix guard
 
-Collect every receipt row from Steps 5, 8 and 10: each target is `applied`, `release_age_excluded` (note it in the report) or held with the receipt's `note` — a `release_age_blocked` row carries its publish date, an `install_failed` row its error code, never a bare "install failed".
+Collect every receipt row from Steps 5, 8 and 10: each rung is `applied`, `release_age_excluded` (note it in the report) or held with the receipt's `note` — a `release_age_blocked` row carries its publish date, an `install_failed` row its error code, never a bare "install failed".
 
-**Done when:** every target is installed at its target, excluded with a note, or held with the reason.
+**Done when:** every rung ordered is installed, excluded with a note, or held with the reason.
 
 ## Step 12 — After checks
 
-In parallel: `dep-scanner` (heading `After`, mode `checks`) and `dep-verifier` (label `after`, plus the list of moved packages with each triage `probe`). Every failure is classified **regression**, **pre-existing** or **environment**.
+In parallel: `dep-scanner` (heading `After`, mode `checks`) and `dep-verifier` (label `after`, the baseline result, and the list of moved packages with each triage `probe`). Every failure is classified **regression**, **pre-existing** or **environment**.
 
 **Done when:** every baseline check has an after counterpart, and every moved package has a probe result or an unreachability grep.
 
 ## Step 13 — Revert regressions
 
-For each regression: `dep-applier` op `revert` for the package the verifier names (target = its version on the base), then re-run Step 12. Repeat until zero regressions. Each reverted package becomes a held row carrying the failing check. If reverting everything this cycle moved doesn't clear it, the regression is environmental — say so with evidence.
+For each regression: `dep-applier` op `revert` for the package the verifier names (target = its version on the base), then re-run Step 12. At most **3 rounds**. Each reverted package becomes a held rung carrying the failing check.
+
+Still failing after round 3: revert everything this cycle moved and run Step 12 once more. Clean now → report every moved package as held with the evidence. Still failing → the failure is environmental; say so with that evidence.
 
 **Done when:** zero regressions remain.
 
@@ -170,13 +186,13 @@ For each regression: `dep-applier` op `revert` for the package the verifier name
 
 Write, per `references/report.md`:
 
-- `$OUT/pr-body.md` — the PR description, first line a **verdict line**. Unattended stops at any step with a ⛔ verdict naming that step, still writing whatever sections it has.
+- `$OUT/pr-body.md` — the PR description: verdict line first, every package's rungs in the parseable row format.
 - `$OUT/${STAMP}-ledger.html` — design per `references/ledger-design.md`.
 - The slide paste block, inside the PR body.
 
 Then update the profile's **Known traps** with anything this cycle learned the hard way (a service the build needs, a probe parameter, a false alarm), one line each.
 
-**Done when:** `pr-body.md` exists, its first line is a verdict, and every count in it traces to `## Before` and the final `## After` in the raw file.
+**Done when:** `pr-body.md` exists, its first line is a verdict, `node $SKILL_DIR/scripts/ticks.mjs $OUT/pr-body.md` parses every package's rows with no conflicts, and every count traces to `## Before` and the final `## After` in the raw file.
 
 ## Step 16 — Commit (interactive only)
 

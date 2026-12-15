@@ -1,5 +1,7 @@
 # Copy to .github/workflows/dep-maintenance.yml in a project.
-# Secrets: CLAUDE_CODE_OAUTH_TOKEN and DEP_MAINTENANCE_PR_TOKEN (required), DEP_MAINTENANCE_ENV (optional dotenv lines for build/start).
+# Secrets: ANTHROPIC_API_KEY (org repos) or CLAUDE_CODE_OAUTH_TOKEN (personal repos), DEP_MAINTENANCE_PR_TOKEN (required),
+# DEP_MAINTENANCE_ENV (optional, non-secret dotenv lines for build/start).
+# Pin `@v1.1.0` to a release tag of ks-sahajb/maintenance-skill: the tag pins the workflow, skill, agents and guard together.
 name: Dependency maintenance
 
 on:
@@ -9,15 +11,24 @@ on:
   issue_comment:
     types: [created]
 
+# Jobs opt in to exactly what they use.
+permissions: {}
+
 jobs:
   cycle:
     if: github.event_name != 'issue_comment'
-    concurrency: dep-maintenance
+    # Cycle and apply-ticked share the branch, so they never run at once. Job-level, so unrelated
+    # comments (skipped jobs) never join the queue. GitHub keeps one pending run per group: several
+    # `@claude apply ticked` comments made while a run is going collapse into one.
+    concurrency:
+      group: dep-maintenance
+      cancel-in-progress: false
     permissions:
-      contents: write
-      pull-requests: write
-    uses: ks-sahajb/maintenance-skill/.github/workflows/cycle.yml@main
+      contents: read
+      pull-requests: read
+    uses: ks-sahajb/maintenance-skill/.github/workflows/cycle.yml@v1.1.0
     secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       DEP_MAINTENANCE_ENV: ${{ secrets.DEP_MAINTENANCE_ENV }}
       DEP_MAINTENANCE_PR_TOKEN: ${{ secrets.DEP_MAINTENANCE_PR_TOKEN }}
@@ -28,14 +39,20 @@ jobs:
       github.event.issue.pull_request &&
       contains(github.event.comment.body, '@claude apply ticked') &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
-    concurrency: dep-maintenance
+    # Cycle and apply-ticked share the branch, so they never run at once. Job-level, so unrelated
+    # comments (skipped jobs) never join the queue. GitHub keeps one pending run per group: several
+    # `@claude apply ticked` comments made while a run is going collapse into one.
+    concurrency:
+      group: dep-maintenance
+      cancel-in-progress: false
     permissions:
-      contents: write
-      pull-requests: write
-    uses: ks-sahajb/maintenance-skill/.github/workflows/cycle.yml@main
+      contents: read
+      pull-requests: read
+    uses: ks-sahajb/maintenance-skill/.github/workflows/cycle.yml@v1.1.0
     with:
       mode: apply-ticked
     secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       DEP_MAINTENANCE_ENV: ${{ secrets.DEP_MAINTENANCE_ENV }}
       DEP_MAINTENANCE_PR_TOKEN: ${{ secrets.DEP_MAINTENANCE_PR_TOKEN }}

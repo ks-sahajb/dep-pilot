@@ -39,7 +39,7 @@ A build that succeeds proves the install resolved; only running the probe inside
 `agent-browser` when it's on `PATH` (a developer machine). Otherwise Playwright, installed in a scratch directory with its own `package.json` so the project's tree — the thing under test — stays exactly as the cycle left it:
 
 ```bash
-cd "$SCRATCH" && npm init -y >/dev/null && npm i playwright && npx playwright install --with-deps chromium
+cd "$SCRATCH" && npm init -y >/dev/null && npm i playwright@1.66.0 && npx playwright install --with-deps chromium
 ```
 
 ```js
