@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildLadders, bumpClass, cmp } from './ladder.mjs';
+import { buildLadders, bumpClass, cmp, clears, fixesOf } from './ladder.mjs';
 import { readTicks, fillRows, settleRows, keyOf } from './ticks.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -34,6 +34,27 @@ assert.equal(m.default, '7.0.41');
 const [c] = buildLadders([{ package: 'y', installed: '1.0.0', fixed: [], severity: 'low', advisories: ['B'] }], () => ['1.0.0']);
 assert.deepEqual([c.carried, c.ladder, c.default], [['B'], false, null]);
 assert.equal(bumpClass('0.3.1', '0.4.0'), 'major');
+
+// Real scanner rows (email-editor, 2026-12): pnpm audit writes fixes as ">=x.y.z", one row can name two
+// installed copies, `tree` can be "dev|prod", Trivy shouts severities, and the audit's GHSA row and Trivy's
+// CVE row for one advisory meet once the scanner lists both ids on a row.
+assert.deepEqual(fixesOf({ fixed: ['>=4.6.6', '7.0.40, 8.5.10', '>= 1.0.1', '^2.0.0 || 3.1.0'] }), ['4.6.6', '7.0.40', '8.5.10', '1.0.1', '2.0.0', '3.1.0']);
+const [zod] = buildLadders([{ package: 'zod', installed: '4.3.6', fixed: ['>=4.6.6'], severity: 'high', advisories: ['GHSA-mrhx'], chains: [], direct: true, tree: 'dev|prod' }],
+  () => ['4.3.6', '4.6.6', '4.6.7']);
+assert.deepEqual([zod.tree, zod.carried, zod.rungs.map(r => r.version)], ['prod', [], ['4.6.6', '4.6.7']]);
+const nano = buildLadders([{ package: 'nanoid', installed: '3.3.11, 5.1.7', fixed: ['3.3.12, 5.1.16'], severity: 'moderate', advisories: ['G1'], tree: 'dev' }],
+  () => ['3.3.11', '3.3.12', '5.1.7', '5.1.16']);
+assert.deepEqual(nano.map(e => [e.installed, e.default]), [['3.3.11', '3.3.12'], ['5.1.7', '5.1.16']]);
+const [hono] = buildLadders([
+  { package: 'hono', installed: '4.12.34', fixed: ['4.13.16'], severity: 'HIGH', advisories: ['CVE-2026-1'], direct: true, tree: 'prod', source: 'trivy-fs' },
+  { package: 'hono', installed: '4.12.34', fixed: ['>=4.13.16'], severity: 'moderate', advisories: ['GHSA-3gg2', 'CVE-2026-1'], direct: true, tree: 'prod' },
+  { package: 'hono', installed: '4.12.34', fixed: ['>=4.13.16'], severity: 'moderate', advisories: ['GHSA-3gg2'], direct: true, tree: 'prod' },
+], () => ['4.12.34', '4.13.16']);
+assert.deepEqual(hono.rungs[0].clears, [{ id: 'CVE-2026-1', severity: 'high' }]);
+// 0.x: each minor is its own line, 0.0.x moves always break; a prerelease is below its release.
+assert.equal(clears('0.35.1', ['0.34.6', '0.35.2']), false);
+assert.equal(bumpClass('0.0.3', '0.0.4'), 'major');
+assert.ok(cmp('1.0.0-rc.1', '1.0.0') < 0 && cmp('1.0.0-rc.2', '1.0.0-rc.10') < 0);
 
 // --- ticks
 const body = `
@@ -181,4 +202,18 @@ const cases = [
 ];
 for (const [name, want, edit] of cases) { reset(); edit(); assert.equal(guard(), want, `guard: ${name}`); }
 
-console.log('ok — ladder, parent rungs, ticks, rows, guard');
+// Held patch-pass rows (0.x, prerelease) are tickable and come back as direct orders; a `$&` in a triage
+// note stays text; a hand-broken marker is reported, and the other groups still apply.
+const drizzle = { package: 'drizzle-orm', installed: '0.45.2', direct: true, tree: 'prod', chains: [], carried: [], hold: '0.x',
+  rungs: [{ version: '0.45.4', class: 'patch', clears: [], clears_all: true }], ladder: false };
+const held = fillRows('{{rows:review}}\n{{rows:applied}}', [drizzle, l], () => null,
+  e => e.package === 'postcss' ? { '8.5.35': { verdict: 'needs-human', why: "renames $' and $& helpers" } } : {});
+assert.match(held, /\*\*drizzle-orm\*\* `0\.45\.2` — used directly by this project · no known issues · held: 0\.x, any release may break/);
+assert.match(held, /- \[ \] <!-- pick drizzle-orm@0\.45\.4 --> `0\.45\.4` — routine update · not checked$/m);
+assert.match(held, /renames \$' and \$& helpers/);
+assert.deepEqual(readTicks(pick(held, '', 'drizzle-orm@0.45.4')).apply.map(a => [a.package, a.kind, a.from, a.to]), [['drizzle-orm', 'direct', '0.45.2', '0.45.4']]);
+const broken = readTicks(`<!-- dm {"package":"a",} -->\n- [x] <!-- pick a@2.0.0 --> x\n${pick(held, '', 'drizzle-orm@0.45.4')}`);
+assert.deepEqual([broken.conflicts.map(c => c.reason), broken.apply.map(a => a.package)], [['marker is not valid JSON'], ['drizzle-orm']]);
+assert.equal(settleRows('<!-- dm {bad} -->\n- [x] <!-- pick a@1.0.0 --> x', () => '1.0.0'), '<!-- dm {bad} -->\n- [x] <!-- pick a@1.0.0 --> x');
+
+console.log('ok — ladder, parent rungs, ticks, rows, held rows, guard');

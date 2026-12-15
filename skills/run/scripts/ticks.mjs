@@ -7,8 +7,9 @@
 // two or more ticks are a conflict and that package is left alone.
 //   node ticks.mjs --settle <pr-body.md> <applied.json>
 // (apply-ticked) rewrites each group's marker and ticks in place to what the tree now holds.
-//   node ticks.mjs --fill <pr-body.md> <ladders.json> <applied.json> <triage-dir>
+//   node ticks.mjs --fill <pr-body.md> <ladders.json> <applied.json> <triage-dir> [held.json]
 // writes the rows in place of `{{rows:review}}` and `{{rows:applied}}`, so no model types them.
+// held.json: ladder-shaped entries with `hold: "0.x" | "prerelease"` for patch-pass rows held back (Step 5).
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { cmp } from './ladder.mjs';
@@ -39,15 +40,17 @@ export function writeRows(entry, applied, verdicts = {}) {
   // A parent rung fixes this package by upgrading what pulls it in; its row sits in the parent's group.
   const copy = parents.length > 1 ? 'the copy under it' : 'it';
   const upgrade = (entry.parent_rungs || []).map(p => `upgrading ${p.parent} to \`${p.version}\` fixes ${copy} (its row)`).join(', ');
-  const lines = [`<!-- dm ${JSON.stringify(meta)} -->`, `**${pkg}** \`${installed}\`${folder} — ${where} · ${plural(all, 'known issue')}${risk ? ` (${risk})` : ''}${upgrade ? ` · ${upgrade}` : ''}`];
+  const issues = entry.hold ? `no known issues · held: ${entry.hold === 'prerelease' ? 'prerelease, each build may change a lot' : '0.x, any release may break'}` : `${plural(all, 'known issue')}${risk ? ` (${risk})` : ''}`;
+  const lines = [`<!-- dm ${JSON.stringify(meta)} -->`, `**${pkg}** \`${installed}\`${folder} — ${where} · ${issues}${upgrade ? ` · ${upgrade}` : ''}`];
   let warned = null; // a rung carries every change below it, so a warning holds for the rungs above it
   for (const r of rungs) {
     const v = verdicts[r.version], hi = serious(r.clears);
-    const fixes = r.clears.length === all ? `fixes all ${all}` : `fixes ${r.clears.length} of ${all}`;
+    const fixes = entry.hold ? 'routine update' : r.clears.length === all ? `fixes all ${all}` : `fixes ${r.clears.length} of ${all}`;
     const note = r.class === 'major' ? '⚠️ major version — may need code changes'
       : v?.verdict === 'needs-human' ? `⚠️ ${v.why || 'needs a person to check'}`
       : warned ? `⚠️ includes the \`${warned}\` change`
-      : v?.verdict === 'auto-apply' || r.class === 'patch' ? '✅ checked, safe'
+      : v?.verdict === 'auto-apply' ? '✅ checked, safe'
+      : r.class === 'patch' && !entry.hold ? '✅ patch'
       : 'not checked';
     if (v?.verdict === 'needs-human' && !warned) warned = r.version;
     const nested = r.fixes_nested && `fixes ${r.fixes_nested.join(', ')} with no override`;
@@ -71,7 +74,8 @@ export function fillRows(body, ladders, appliedOf, verdictsOf) {
   const choose = review.length
     ? `Pick **one** version per package — lower changes less, higher fixes more.\n\n${review.join('\n\n')}\n\n${APPLY_LINE}`
     : done.length ? `Nothing needs a choice. To change an applied version, tick it under *Change an applied version*.\n\n${APPLY_LINE}` : 'Nothing needs a choice.';
-  return body.replace('{{rows:review}}', choose).replace('{{rows:applied}}', done.join('\n\n') || '_No alternatives._');
+  // Replacer functions: a `$&` or `$'` in a triage note is text, not a replacement pattern.
+  return body.replace('{{rows:review}}', () => choose).replace('{{rows:applied}}', () => done.join('\n\n') || '_No alternatives._');
 }
 
 const PICK = /^\s*- \[([ xX])\] <!-- pick (.+)@([^@\s]+) -->/;
@@ -90,7 +94,13 @@ export function readTicks(body) {
   };
   for (const line of body.split('\n')) {
     const m = /^\s*<!--\s*dm\s+(\{.*\})\s*-->\s*$/.exec(line);
-    if (m) { flush(); group = { meta: JSON.parse(m[1]), ticked: [] }; continue; }
+    if (m) {
+      flush();
+      // A marker someone edited by hand: that group is left alone and the PR says so; the rest still apply.
+      try { group = { meta: JSON.parse(m[1]), ticked: [] }; }
+      catch { out.conflicts.push({ marker: m[1].slice(0, 80), reason: 'marker is not valid JSON' }); }
+      continue;
+    }
     const row = PICK.exec(line) || OLD.exec(line);
     if (row && group && row[2] === group.meta.package && row[1] !== ' ') group.ticked.push(row[3]);
   }
@@ -104,7 +114,8 @@ export function settleRows(body, appliedOf) {
   return body.split('\n').map(line => {
     const m = /^(\s*)<!--\s*dm\s+(\{.*\})\s*-->\s*$/.exec(line);
     if (m) {
-      meta = JSON.parse(m[2]); to = appliedOf(meta);
+      try { meta = JSON.parse(m[2]); } catch { meta = null; return line; }
+      to = appliedOf(meta);
       if (to === undefined) return line;
       return `${m[1]}<!-- dm ${JSON.stringify({ ...meta, applied: to })} -->`;
     }
@@ -122,7 +133,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const map = JSON.parse(read(applied));
     writeFileSync(body, settleRows(read(body), m => map[keyOf(m)]));
   } else if (process.argv[2] === '--fill') {
-    const [body, ladders, applied, dir] = process.argv.slice(3);
+    const [body, ladders, applied, dir, held] = process.argv.slice(3);
     const appliedMap = JSON.parse(read(applied));
     const verdictsOf = e => {
       const f = join(dir, `${e.root && e.root !== '.' ? `${e.root}__` : ''}${e.package.replace('/', '__')}.json`);
@@ -130,6 +141,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const t = [].concat(JSON.parse(read(f))).find(x => x.package === e.package && (x.root || '.') === e.root) || {};
       return Object.fromEntries((t.rungs || []).map(r => [r.version, r]));
     };
-    writeFileSync(body, fillRows(read(body), JSON.parse(read(ladders)), e => appliedMap[keyOf(e)], verdictsOf));
+    const entries = JSON.parse(read(ladders)).concat(held && existsSync(held) ? JSON.parse(read(held)) : []);
+    writeFileSync(body, fillRows(read(body), entries, e => appliedMap[keyOf(e)], verdictsOf));
   } else process.stdout.write(JSON.stringify(readTicks(read(process.argv[2])), null, 2) + '\n');
 }

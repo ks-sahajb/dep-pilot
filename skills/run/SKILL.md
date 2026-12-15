@@ -85,11 +85,18 @@ Every applier, scanner and triage order carries `$OUT` and `$OUT/pm.json` (Step 
 
 Moves every dependency to the newest patch of its current line, written as exact versions so the install can't walk a caret range into a minor. `dep-applier` op `patch-dry-run` returns the rows.
 
-Two kinds of row look like patches and aren't: a **0.x** package (its author may break on any bump) and a **prerelease** string (a newer beta hash is months of churn). Interactive: ask. *Unattended:* hold both back and list them as held rungs.
+Two kinds of row look like patches and aren't: a **0.x** package (its author may break on any bump) and a **prerelease** string (a newer beta hash is months of churn). Interactive: ask. *Unattended:* hold both back and write them to `$OUT/held.json`, one ladder-shaped entry per row, so the PR offers each as a tickable row:
+
+```json
+[{"root": ".", "package": "drizzle-orm", "installed": "0.45.2", "direct": true, "tree": "prod", "chains": [], "carried": [],
+  "hold": "0.x", "rungs": [{"version": "0.45.4", "class": "patch", "clears": [], "clears_all": true}], "ladder": false}]
+```
+
+`hold` is `0.x` or `prerelease`. A ticked one comes back in apply-ticked as an ordinary direct order.
 
 Then `dep-applier` op `patch-apply` with those rows as `reject`; it pins any caret-trap row to its exact target.
 
-**Done when:** every 0.x and prerelease row has an answer, and the applied set is a from → to table whose every "to" matches the lockfile.
+**Done when:** every 0.x and prerelease row has an answer (unattended: an entry in `held.json`), and the applied set is a from → to table whose every "to" matches the lockfile.
 
 ## Step 6 — Toolchain refresh
 
@@ -188,7 +195,7 @@ Still failing after round 3: revert everything this cycle moved and run Step 12 
 Write, per `references/report.md`:
 
 - `$OUT/applied.json` — `"<package>@<installed>"` (prefixed `<root>/` for a root other than `.`, e.g. `"client/next@15.2.0"`) → the version the tree holds now, or `null`, for every `ladders.json` entry with rungs (apply-ticked: the packages it touched).
-- `$OUT/pr-body.md` — the PR description: verdict line first, and the placeholders `{{rows:review}}` / `{{rows:applied}}` where the rows go. Then fill them: `node "$SKILL_DIR/scripts/ticks.mjs" --fill "$OUT/pr-body.md" "$OUT/ladders.json" "$OUT/applied.json" "$OUT/triage"`. apply-ticked instead copies `$DEP_MAINTENANCE_PR_BODY` to `$OUT/pr-body.md`, runs `--settle "$OUT/pr-body.md" "$OUT/applied.json"`, then edits the prose around the rows.
+- `$OUT/pr-body.md` — the PR description: verdict line first, and the placeholders `{{rows:review}}` / `{{rows:applied}}` where the rows go. Then fill them: `node "$SKILL_DIR/scripts/ticks.mjs" --fill "$OUT/pr-body.md" "$OUT/ladders.json" "$OUT/applied.json" "$OUT/triage" "$OUT/held.json"`. apply-ticked instead copies `$DEP_MAINTENANCE_PR_BODY` to `$OUT/pr-body.md`, runs `--settle "$OUT/pr-body.md" "$OUT/applied.json"`, then edits the prose around the rows.
 - `$OUT/${STAMP}-ledger.html` — `cp references/ledger.html`, then write only its `<main>` per `references/ledger-design.md`. Pull each package's `shipped` and `reason` from its triage file with `jq`.
 - The slide paste block, inside the PR body.
 

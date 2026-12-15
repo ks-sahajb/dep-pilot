@@ -162,7 +162,8 @@ jobs:
           github_token: ${{ github.token }}
           prompt: /dep-maintenance:run ${{ inputs.mode == 'apply-ticked' && 'apply-ticked' || 'unattended' }}
           # Main thread on Sonnet; agents/*.md set each subagent's model, effort and maxTurns.
-          # git commit/push and gh are denied: publishing belongs to the publish job alone.
+          # git commit/push and gh's writing commands are denied: publishing belongs to the publish job alone.
+          # Triage reads release notes with `gh api` / `gh release view`; this job's token is read-only anyway.
           # The action runs Claude in auto mode, which drops the broad `Bash` allow and asks its
           # classifier instead; it blocked the patch pass (`npm-check-updates -u`). The narrow rules
           # after the tool names survive auto mode: the installs and bumps this cycle
@@ -171,8 +172,8 @@ jobs:
             --plugin-dir ${{ env.PLUGIN }}
             --model sonnet
             --max-turns ${{ inputs.max_turns }}
-            --allowedTools "Bash,Read,Write,Edit,Glob,Grep,Agent,Task,WebFetch,WebSearch,Skill,Bash(npm ci:*),Bash(npm i:*),Bash(npm install:*),Bash(npx --yes npm-check-updates@23.1.1:*),Bash(pnpm i:*),Bash(pnpm install:*),Bash(pnpm add:*),Bash(yarn),Bash(yarn install:*),Bash(yarn add:*),Bash(yarn --frozen-lockfile:*),Bash(yarn --immutable:*),Bash(bun install:*),Bash(bun add:*)"
-            --disallowedTools "Bash(git push:*),Bash(git commit:*),Bash(gh:*)"
+            --allowedTools "Bash,Read,Write,Edit,Glob,Grep,Agent,Task,WebFetch,WebSearch,Skill,Bash(npm ci:*),Bash(npm i:*),Bash(npm install:*),Bash(npx --yes npm-check-updates@23.1.1:*),Bash(pnpm i:*),Bash(pnpm install:*),Bash(pnpm add:*),Bash(yarn),Bash(yarn install:*),Bash(yarn add:*),Bash(yarn --frozen-lockfile:*),Bash(yarn --immutable:*),Bash(bun install:*),Bash(bun add:*),Bash(gh api:*),Bash(gh release view:*),Bash(gh release list:*)"
+            --disallowedTools "Bash(git push:*),Bash(git commit:*),Bash(gh pr:*),Bash(gh issue:*),Bash(gh repo:*),Bash(gh workflow:*),Bash(gh run:*),Bash(gh secret:*),Bash(gh variable:*),Bash(gh release create:*),Bash(gh release edit:*),Bash(gh release delete:*),Bash(gh release upload:*),Bash(gh auth:*),Bash(gh api -X:*),Bash(gh api --method:*)"
 
       - name: Check and package changes
         if: ${{ !cancelled() }}
