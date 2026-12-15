@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- Ledger and gate-sheet shell. Copy it, then replace TITLE and the <main> content; leave <head> alone.
+     Classes: .board > .tile (b = label, span = "6 → 2", add .ok/.open/.bad), .wrap > table,
+     td.sev-high/.sev-critical/.sev-moderate/.sev-low on the first cell, .pill.ok/.open/.bad, .callout, .mono -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TITLE</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #f5f7f4; --raised: #ffffff; --sunk: #e8ede7;
+  --ink: #142019; --ink-2: #33413a; --ink-3: #66736b;
+  --rule: #c9d3cb; --rule-soft: #e1e7e2;
+  --accent: #0f6b5c; --amber: #a0620a; --red: #b3261e;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Source Serif 4", Georgia, serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0f1512; --raised: #16201b; --sunk: #1d2923;
+    --ink: #e6eee8; --ink-2: #c3cec7; --ink-3: #8b988f;
+    --rule: #2d3a33; --rule-soft: #222d27;
+    --accent: #4fc2a9; --amber: #e3a446; --red: #f07a6f;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0f1512; --raised: #16201b; --sunk: #1d2923;
+  --ink: #e6eee8; --ink-2: #c3cec7; --ink-3: #8b988f;
+  --rule: #2d3a33; --rule-soft: #222d27;
+  --accent: #4fc2a9; --amber: #e3a446; --red: #f07a6f;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink-2); font: 17px/1.6 var(--body); }
+main { max-width: 1100px; margin: 0 auto; padding: 32px 16px 64px; }
+h1, h2, h3 { font-family: var(--display); color: var(--ink); line-height: 1.2; }
+h1 { font-size: 2rem; margin: 0 0 4px; }
+h2 { font-size: 1.35rem; margin: 48px 0 12px; border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
+h3 { font-size: 1.05rem; margin: 28px 0 8px; }
+p { max-width: 68ch; }
+.mono, code, td.v { font-family: var(--mono); font-size: .86em; font-variant-numeric: tabular-nums; }
+.label { font: 600 .72rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 24px 0; }
+.tile { background: var(--raised); border: 1px solid var(--rule); padding: 14px 16px; }
+.tile b { display: block; font: 600 .72rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 10px; }
+.tile span { font: 700 1.6rem/1 var(--display); color: var(--ink); font-variant-numeric: tabular-nums; }
+.tile.ok span { color: var(--accent); } .tile.open span { color: var(--amber); } .tile.bad span { color: var(--red); }
+.wrap { overflow-x: auto; background: var(--raised); border: 1px solid var(--rule); margin: 8px 0 16px; }
+table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+th { background: var(--sunk); color: var(--ink); text-align: left; font: 600 .72rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 10px 12px; }
+td { padding: 9px 12px; border-top: 1px solid var(--rule-soft); vertical-align: top; }
+td.sev-critical, td.sev-high { box-shadow: inset 4px 0 var(--red); }
+td.sev-moderate { box-shadow: inset 4px 0 var(--amber); }
+td.sev-low { box-shadow: inset 4px 0 var(--rule); }
+.pill { display: inline-block; font: 600 .72rem/1 var(--mono); padding: 4px 8px; border: 1px solid currentColor; border-radius: 999px; white-space: nowrap; }
+.pill.ok { color: var(--accent); } .pill.open { color: var(--amber); } .pill.bad { color: var(--red); }
+.callout { border-left: 3px solid var(--accent); background: var(--raised); padding: 12px 16px; margin: 12px 0; max-width: 72ch; }
+footer { margin-top: 48px; color: var(--ink-3); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+<!-- CONTENT -->
+</main>
+</body>
+</html>

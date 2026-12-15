@@ -10,32 +10,25 @@ GitHub markdown. The workflow opens or updates the PR with it verbatim and makes
    - `🚨 Urgent review — <package> (<sev>, reachable) held: <one-line reason>.`
    - `⛔ Not completed — Step <n> <name>: <reason>.`
 2. **Scoreboard** — table, before → after: prod audit by severity, dev audit, Trivy (lockfile, image), and the patch · minor · major triad applied.
-3. **Applied** — table: package, from → to, class, sev, advisories cleared, why it was safe (triage `reason`, or "patch"). Below it, `<details><summary>Applied — change version? (N)</summary>` holding the rows (see **Rows**) of every applied package that has a ladder, its applied rung ticked.
-4. **Needs your review** — urgent first: every package with a rung held for a human, as rows (see **Rows**), its applied rung ticked if one was applied, otherwise nothing ticked. Include held 0.x/prerelease patches, rungs held by an install-failure code or the release-age gate, and every package reverted for a regression with its failing check. Close the section with: *Tick one rung per package, then comment `@claude apply ticked`.* Conflicts carried from the previous PR (two ticks on one package) get a ⚠️ line here naming the package.
+3. **Applied** — table: package, from → to, class, sev, advisories cleared, why it was safe (triage `reason`, or "patch"). Below it, `<details><summary>Applied — change version?</summary>`, a blank line, then the line `{{rows:applied}}` alone, then `</details>`.
+4. **Needs your review** — urgent first: the line `{{rows:review}}` alone (the script puts every package with a held rung there — see **Rows**). Under it, one line per package whose hold needs more than its rows say: the urgent reason, an install-failure code, a release-age date, the failing check of a reverted package. Held 0.x/prerelease patches go here as a short table. Close the section with: *Tick one rung per package, then comment `@claude apply ticked`.* Conflicts carried from the previous PR (two ticks on one package) get a ⚠️ line here naming the package.
 5. **Carried** — no fix published, with the advisory.
 6. **End-to-end** — checks, host smoke, container smoke, per-package probes: baseline vs after.
 7. **Retired pins**, **Toolchain** (what moved, and suggested Action SHA pins), **Not dependency work** (Dockerfile running as root, missing HEALTHCHECK, an ignored config field, a broken script).
 8. `<details><summary>Slide paste block</summary>` with the paste block in a plain fence.
 9. Footer: "Ledger, gate sheet and raw output are attached to the workflow run as artifacts." Then, on its own line: `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
-apply-ticked rewrites the same body: packages whose ticked rung applied move to **Applied** (or stay with the failure if Step 13 reverted them), a rung below the old one moves the advisories it leaves open to **Carried** marked "backed off by you", and the scoreboard and verdict are recomputed.
+apply-ticked rewrites the same body, keeping its rows where they are: write `applied.json` for the packages it touched, run `node "$SKILL_DIR/scripts/ticks.mjs" --settle "$OUT/pr-body.md" "$OUT/applied.json"` to move each marker and tick to what the tree now holds, then edit the prose around them — the Applied table gains the packages whose ticked rung applied (a reverted one keeps its failure line), a rung below the old one moves the advisories it leaves open to **Carried** marked "backed off by you", and the scoreboard and verdict are recomputed.
 
 ## Rows
 
-Every package with a choice — a ladder, or a single held rung — is one group: a marker line, then one checkbox per rung, lowest first. `scripts/ticks.mjs` reads exactly this shape, so keep it:
+You never type rows: they come from `ladders.json`, the triage files and what was applied, so they always parse. After writing `pr-body.md` with its two placeholders:
 
-```markdown
-<!-- dm {"package":"postcss","installed":"8.4.31","applied":"8.5.18","kind":"nested","chains":["next>postcss"],"direct":false} -->
-**postcss** 8.4.31 (via next) — 4 advisories, 2 high
-- [ ] **postcss** → 8.5.12 — minor · clears 2/4 (high CVE-2026-45623, moderate CVE-2026-41305) · triage: auto-apply
-- [x] **postcss** → 8.5.18 — minor · clears 3/4 (both high) · triage: auto-apply · applied
-- [ ] **postcss** → 8.5.23 — minor · clears 4/4 · triage: needs-human — 8.5.19 makes the source-map loader stricter
-- [ ] **postcss** → 8.5.35 — minor · clears 4/4 · newest 8.5.x · triage: needs-human (same change)
+```bash
+node "$SKILL_DIR/scripts/ticks.mjs" --fill "$OUT/pr-body.md" "$OUT/ladders.json" "$OUT/applied.json" "$OUT/triage"
 ```
 
-- The marker is one line of JSON: `package`, `installed`, `applied` (the version the tree holds now, or `null`), `kind` (`direct` or `nested`), `chains`, `direct`. Nothing else on that line.
-- Each rung line starts `- [ ] **<package>** → <version>`, then class, what it clears (count and ids, severity first), triage's verdict with the change that drives it, and `applied` on the applied rung.
-- Rungs come from `ladders.json`; every rung is listed, including major ones (marked `major · held`).
+`applied.json` maps `"<package>@<installed>"` to the version the tree holds now, or `null` when nothing was applied — one entry per `ladders.json` entry with rungs. The script writes one group per package: a `<!-- dm {json} -->` marker, a header (installed, where it comes from, advisory count), then one checkbox per rung, lowest first, with class, what it clears, triage's verdict and why, and the applied rung ticked. A package with nothing applied, or a rung above the applied one, goes to `{{rows:review}}`; other ladders go to `{{rows:applied}}`. `ticks.mjs` reads exactly that shape back. To change a row, change its input and re-run on a body that still has the placeholders.
 
 ## Paste block
 
@@ -51,4 +44,4 @@ Counts come from `## Before` versus the final `## After` prod audit. An inflated
 
 ## Ledger — `$OUT/${STAMP}-ledger.html`
 
-Spine: the bump class. Every moved package in exactly one class with installed, fixed, and what shipped between; every class keeps its heading, including empty ones. Carry the triage research across for minor/major; read the patch rows fresh. Around it: month and branch, before → after counts, retired pins with why, held and carried rows with reasons, E2E results, what next month inherits, and the non-dependency findings. Point at the raw file instead of re-embedding output. Design: `ledger-design.md`.
+Spine: the bump class. Every moved package in exactly one class with installed, fixed, and what shipped between; every class keeps its heading, including empty ones. Carry the triage research across for minor/major; read the patch rows fresh. Around it: month and branch, before → after counts, retired pins with why, held and carried rows with reasons, E2E results, what next month inherits, and the non-dependency findings. Point at the raw file instead of re-embedding output. Start from `ledger.html`; structure in `ledger-design.md`.

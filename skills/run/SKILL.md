@@ -38,20 +38,20 @@ In every mode the cycle edits only manifests, lockfiles, the overrides block, to
 
 ## Who does what
 
-Noisy work runs in subagents so its output never floods this context. Arithmetic runs in scripts so no model has to do it.
+Noisy work runs in subagents so its output never floods this context. Arithmetic and row formatting run in scripts so no model has to do them. Agents leave their full results in files under `$OUT` and reply with a summary; read those files with `jq` for the fields a step needs, never whole — everything in this context is re-read on every later turn.
 
 | Who | Job | Steps |
 |---|---|---|
-| `dep-maintenance:dep-scanner` (Haiku) | Run audits + Trivy or the profile's checks, append verbatim to the raw file, return counts + finding rows | 3, 4, 7, 12, 14 |
-| `dep-maintenance:dep-triage` (Sonnet; Opus per Step 9) | Read one package's changelog across its ladder, return per-rung verdicts | 9 — one per package, all in one message |
+| `dep-maintenance:dep-scanner` (Haiku) | Run audits + Trivy or the profile's checks, append verbatim to the raw file, write finding rows to `$OUT/findings-<heading>.json`, return counts | 3, 4, 7, 12, 14 |
+| `dep-maintenance:dep-triage` (Sonnet; Opus per Step 9) | Read one package's changelog across its ladder, write the research to `$OUT/triage/<package>.json`, return per-rung verdicts | 9 — one per package, all in one message |
 | `dep-maintenance:dep-verifier` (Sonnet) | Build, start, smoke-test the app (and its Docker image), run per-package probes | 4, 12 |
 | `dep-maintenance:dep-applier` (Haiku) | Carry out one change order — edit, install, audit → scoped-pin loop, lockfile check, release-age exclusion — and return a receipt | 5, 6, 7, 8, 10, 11, 13 |
 | `scripts/ladder.mjs` | Findings → rungs, classes, what each clears, default rung | 7 |
-| `scripts/ticks.mjs` | PR body → ticked rungs, conflicts | 1, 10 |
+| `scripts/ticks.mjs` | PR body → ticked rungs and conflicts; writes the rows into the PR body (`--fill`, `--settle`) | 1, 10, 15 |
 
 You are the **dispatcher**: you decide which package moves to which version and read the receipts; the applier does the edits and installs. Launch agents by name; pass a `model` only where Step 9 says so. Applier orders run one at a time and never alongside a scanner or verifier — they share the tree. Read an applier receipt's `status` per row, not its prose: anything other than `applied`, `caret_trap` or `release_age_excluded` becomes a held rung with its `note`.
 
-Every applier and scanner order carries `$OUT/pm.json` (Step 1), so they run the exact commands you resolved instead of looking them up.
+Every applier, scanner and triage order carries `$OUT` and `$OUT/pm.json` (Step 1), so they run the exact commands you resolved instead of looking them up.
 
 ## Step 1 — Read the project
 
@@ -59,7 +59,7 @@ Every applier and scanner order carries `$OUT/pm.json` (Step 1), so they run the
 2. **Package manager.** Detect it and its version per `references/package-managers.md`, install exactly the version `packageManager` declares, and run each audit command's `--help` once so the flags you use exist in this version.
 3. **Commands.** Write `$OUT/pm.json` with the exact strings for this repo, taken from `references/package-managers.md` and checked against `--help`: `{"pm", "version", "install", "frozen_install", "audit_prod", "audit_dev", "why", "lockfile", "override_file", "override_form", "ncu_workspaces": true|false, "release_age_exclude"}`. `override_form` is one worked example for this manager, e.g. npm `{"next": {"postcss": "8.5.23"}}`.
 4. **Node.** The running Node must satisfy `engines.node` and `.nvmrc`. Interactive: name the version to switch to and stop. *Unattended:* ⛔ verdict and stop.
-5. **Previous PR.** If `$DEP_MAINTENANCE_PR_BODY` points at a file, it's the open maintenance PR's body. Run `node $SKILL_DIR/scripts/ticks.mjs "$DEP_MAINTENANCE_PR_BODY" > $OUT/ticks.json`: its `apply` rows are approvals still owed, its `conflicts` get a ⚠️ line in this cycle's report, and the body's unticked rungs are context for triage. apply-ticked mode works from exactly this file.
+5. **Previous PR.** If `$DEP_MAINTENANCE_PR_BODY` points at a file, it's the open maintenance PR's body. Run `node $SKILL_DIR/scripts/ticks.mjs "$DEP_MAINTENANCE_PR_BODY" > $OUT/ticks.json`: its `apply` rows are approvals still owed, its `conflicts` get a ⚠️ line in this cycle's report. Work from `ticks.json`; open the body itself only in Step 15 of apply-ticked. apply-ticked mode works from exactly this file.
 
 **Done when:** profile, `pm.json` and Node are settled, and any previous PR body is parsed into `ticks.json`.
 
@@ -105,13 +105,14 @@ It installs after, so a Node or package-manager patch that breaks the tree shows
 
 ## Step 7 — Scan and build ladders
 
-Re-derive the overrides block (`references/chain-fixes.md`): `dep-applier` op `empty-overrides` (keep its snapshot), then `dep-scanner` with heading `Bare`, mode `scans`. Write its `findings` to `$OUT/findings.json`, then:
+Re-derive the overrides block (`references/chain-fixes.md`): `dep-applier` op `empty-overrides` (keep its snapshot), then `dep-scanner` with heading `Bare`, mode `scans`. Then:
 
 ```bash
-node "$SKILL_DIR/scripts/ladder.mjs" "$OUT/findings.json" > "$OUT/ladders.json"
+node "$SKILL_DIR/scripts/ladder.mjs" "$OUT/findings-Bare.json" > "$OUT/ladders.json"
+jq -r '.[] | [.package, .installed, .tree, ([.rungs[] | .version + ":" + .class] | join(" ")), (.carried | length)] | @tsv' "$OUT/ladders.json"
 ```
 
-One entry per package and installed version, with `rungs` (version, class, what it clears), `default`, `chains`, `direct`, `tree` and `carried` (advisories with no fix published). Route each package by its rungs:
+`ladders.json` has one entry per package and installed version, with `rungs` (version, class, what it clears), `default`, `chains`, `direct`, `tree` and `carried` (advisories with no fix published); the `jq` line is the one-row-per-package view to route from. Route each package by its rungs:
 
 - **Has a patch rung** → Step 8 applies the highest one.
 - **Has a minor or major rung** → Step 9.
@@ -131,9 +132,9 @@ A pin from the snapshot that no finding brought back stays out: it's **retired**
 
 ## Step 9 — Triage
 
-Launch one `dep-triage` per package with a minor or major rung, **all in a single message**. Pass `model: "opus"` only for a package that is prod-tree **and** has a high or critical advisory — the risk call a reviewer will act on. Group dev-only packages that share a parent (eslint's tree, a test runner's tree) into one agent. Give each its `ladders.json` entry, the advisory ids and severities, the bare-tree version where it differs, and the previous PR's rungs for it if there were any.
+Launch one `dep-triage` per package with a minor or major rung, **all in a single message**. Pass `model: "opus"` only for a package that is prod-tree **and** has a high or critical advisory — the risk call a reviewer will act on. Group dev-only packages that share a parent (eslint's tree, a test runner's tree) into one agent. Give each the path to `ladders.json`, its package name(s), `$OUT`, the bare-tree version where it differs, and the previous PR's rungs for it if there were any — paths and names, not pasted entries.
 
-Triage reads the changelog **once**, from installed to the top rung, tags each notable change with the version it lands in, and returns a verdict per rung.
+Triage reads the changelog **once**, from installed to the top rung, tags each notable change with the version it lands in, writes `$OUT/triage/<package>.json`, and replies with a verdict per rung, `recommended`, `probe` and `urgent`.
 
 Rules that override any verdict:
 
@@ -149,7 +150,7 @@ Rules that override any verdict:
 Per package, the rung to install:
 
 - *Unattended:* the highest rung that is either patch class or minor with `auto-apply`, or a rung ticked in the previous PR — when that's above what Step 8 applied. Still write the gate sheet.
-- *Interactive:* write the gate sheet to `$OUT/${STAMP}-gate-sheet.html` (design: `references/ledger-design.md`) and hand over the path. Then ask with `AskUserQuestion`, one question per package, its rungs as options (≤4: the unattended pick, the default rung, the lowest rung clearing every high/critical, and the top rung), each labelled with what it clears and its class. Confirm once more before skipping an urgent package or declining a rung whose pin already exists.
+- *Interactive:* write the gate sheet to `$OUT/${STAMP}-gate-sheet.html`, starting from `references/ledger.html` (structure: `references/ledger-design.md`) and hand over the path. Then ask with `AskUserQuestion`, one question per package, its rungs as options (≤4: the unattended pick, the default rung, the lowest rung clearing every high/critical, and the top rung), each labelled with what it clears and its class. Confirm once more before skipping an urgent package or declining a rung whose pin already exists.
 - *apply-ticked:* exactly `ticks.json` → `apply`. A rung below the applied one is installed as ticked too; the advisories it no longer clears move to **Carried** marked "backed off by you". A package in `conflicts` is left as it is.
 
 Apply them with one `dep-applier` op `apply`. Then read the manifest diff yourself for anything you didn't order — the receipt's `stowaways_reverted` should already explain any.
@@ -186,8 +187,9 @@ Still failing after round 3: revert everything this cycle moved and run Step 12 
 
 Write, per `references/report.md`:
 
-- `$OUT/pr-body.md` — the PR description: verdict line first, every package's rungs in the parseable row format.
-- `$OUT/${STAMP}-ledger.html` — design per `references/ledger-design.md`.
+- `$OUT/applied.json` — `"<package>@<installed>"` → the version the tree holds now, or `null`, for every `ladders.json` entry with rungs (apply-ticked: the packages it touched).
+- `$OUT/pr-body.md` — the PR description: verdict line first, and the placeholders `{{rows:review}}` / `{{rows:applied}}` where the rows go. Then fill them: `node "$SKILL_DIR/scripts/ticks.mjs" --fill "$OUT/pr-body.md" "$OUT/ladders.json" "$OUT/applied.json" "$OUT/triage"`. apply-ticked instead copies `$DEP_MAINTENANCE_PR_BODY` to `$OUT/pr-body.md`, runs `--settle "$OUT/pr-body.md" "$OUT/applied.json"`, then edits the prose around the rows.
+- `$OUT/${STAMP}-ledger.html` — `cp references/ledger.html`, then write only its `<main>` per `references/ledger-design.md`. Pull each package's `shipped` and `reason` from its triage file with `jq`.
 - The slide paste block, inside the PR body.
 
 Then update the profile's **Known traps** with anything this cycle learned the hard way (a service the build needs, a probe parameter, a false alarm), one line each.

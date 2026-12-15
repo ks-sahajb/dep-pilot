@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildLadders, bumpClass } from './ladder.mjs';
-import { readTicks } from './ticks.mjs';
+import { readTicks, fillRows, settleRows } from './ticks.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -52,6 +52,27 @@ assert.deepEqual(t.apply.map(a => [a.package, a.from, a.to]), [['postcss', '8.5.
 assert.deepEqual(t.conflicts.map(x => x.package), ['next']);
 assert.deepEqual(t.unchanged, ['sharp']);
 
+// --- rows: rendered rows round-trip through readTicks; held ladders go to review, settled ones to applied.
+const filled = fillRows('R\n{{rows:review}}\nA\n{{rows:applied}}', [l, m, c],
+  e => ({ postcss: '8.5.18', x: '7.0.41' })[e.package],
+  e => e.package === 'postcss' ? { '8.5.23': { verdict: 'needs-human', why: 'stricter source maps' } } : {});
+const [rev, app] = filled.split('\nA\n');
+assert.match(rev, /- \[x\] \*\*postcss\*\* → 8\.5\.18 — minor · clears 3\/4/);
+assert.match(rev, /→ 8\.5\.23 — .*triage: needs-human — stricter source maps/);
+assert.match(app, /- \[x\] \*\*x\*\* → 7\.0\.41 — patch/);
+assert.doesNotMatch(filled, /\*\*y\*\*/);
+const rt = readTicks(filled);
+assert.deepEqual([rt.apply, rt.conflicts], [[], []]);
+assert.deepEqual(readTicks(filled.replace('- [ ] **postcss** → 8.5.12', '- [x] **postcss** → 8.5.12').replace('- [x] **postcss** → 8.5.18', '- [ ] **postcss** → 8.5.18')).apply.map(a => a.to), ['8.5.12']);
+
+// settle: after `@claude apply ticked` moved postcss to 8.5.12, the body says so and has no orders left.
+const ticked = filled.replace('- [ ] **postcss** → 8.5.12', '- [x] **postcss** → 8.5.12').replace('- [x] **postcss** → 8.5.18', '- [ ] **postcss** → 8.5.18');
+const settled = settleRows(ticked, mm => ({ 'postcss@8.4.31': '8.5.12' })[`${mm.package}@${mm.installed}`]);
+assert.match(settled, /"applied":"8\.5\.12"/);
+assert.match(settled, /- \[x\] \*\*postcss\*\* → 8\.5\.12 .* · applied$/m);
+assert.doesNotMatch(settled, /→ 8\.5\.18 .*applied$/m);
+assert.deepEqual(readTicks(settled).apply, []);
+
 // --- guard: allowed dependency edits pass; source, scripts, Dockerfile RUN and foreign registries fail.
 const repo = mkdtempSync(join(tmpdir(), 'guard-'));
 const sh = (cmd) => execFileSync('bash', ['-c', cmd], { cwd: repo, encoding: 'utf8', stdio: 'pipe' });
@@ -74,4 +95,4 @@ const cases = [
 ];
 for (const [name, want, edit] of cases) { reset(); edit(); assert.equal(guard(), want, `guard: ${name}`); }
 
-console.log('ok — ladder, ticks, guard');
+console.log('ok — ladder, ticks, rows, guard');

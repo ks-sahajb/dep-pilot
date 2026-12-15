@@ -1,41 +1,12 @@
 # Ledger design
 
-Contents: [Tokens](#tokens) · [Type](#type) · [Structure](#structure) · [Theming](#theming) · [Sections](#sections) · [The gate sheet](#the-gate-sheet)
+Contents: [Structure](#structure) · [Sections](#sections) · [The gate sheet](#the-gate-sheet)
 
-The visual treatment for the cycle ledger (a local HTML file, not a published Artifact). The ledger is **read as outcomes, not as a story** — a
-team scanning for what moved, what broke, and what's still open. So it gets a utilitarian-technical
-treatment: real typographic hierarchy and a considered palette, no hero, no flourish.
-
-## Tokens
-
-Three roles, and a palette whose neutrals carry a hue bias toward the accent so they read as chosen
-rather than inherited:
-
-| Token | Job |
-|---|---|
-| `--paper` / `--raised` / `--sunk` | page ground, table/card surface, table header |
-| `--ink` / `--ink-2` / `--ink-3` | headings, body, captions and labels |
-| `--rule` / `--rule-soft` | table borders, inner row dividers |
-| `--accent` | **cleared** — a finding closed, a check passing |
-| `--amber` | **open or carried** — held by decision, still to do |
-| `--red` | **high severity, or a failing check** |
-
-Semantic colour is separate from decoration: accent/amber/red only ever encode state. A green-biased
-neutral set with a deep teal accent suits a security ledger; pick the bias from the project's own
-world rather than reusing that one.
-
-## Type
-
-Three faces, three jobs — load them from Google Fonts, and give every face a real fallback stack,
-since the file is often opened offline from a downloaded artifact:
-
-- **Display** — headings and the scoreboard numbers. Something with archival or industrial bearing.
-- **Body** — running prose, kept near 68ch.
-- **Mono** — every version, chain, CVE id and byte count, plus uppercase letter-spaced labels. Set
-  `font-variant-numeric: tabular-nums` wherever digits sit in a column.
-
-Versions and chains in mono is the load-bearing choice: `8.5.18 → 8.5.26` and
-`next>postcss>nanoid` are the ledger's actual content, and proportional type makes them unscannable.
+The ledger and the gate sheet are local HTML files, read as outcomes, not as a story. **Start each
+from `references/ledger.html`**: `cp` it, set the title, and write only what goes inside `<main>`.
+Its `<head>` already holds the palette (accent = cleared, amber = open or carried, red = high
+severity or failing), the type, the light/dark theming and the classes listed in its top comment —
+leave it as it is. Put every version, chain and advisory id in `.mono`.
 
 ## Structure
 
@@ -56,14 +27,6 @@ gap a probe closed. One per section at most.
 
 Skip numbered markers. The cycle has ordered steps; the ledger reporting it does not, and numbering
 outcomes invents a sequence the reader doesn't need.
-
-## Theming
-
-Three viewer states, so tokens get defined three times: complete light palette on bare `:root`, then
-token-only redefinitions under `@media (prefers-color-scheme: dark)` guarded as
-`:root:not([data-theme="light"])`, then again under `:root[data-theme="dark"]`. Style components
-through tokens only — a colour whose sole definition sits inside a media or `[data-theme]` block
-never applies in the unstamped default state. `body` sets an explicit token background.
 
 ## Sections
 

@@ -9,8 +9,8 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 | Path | What |
 |---|---|
 | `skills/run/SKILL.md` | The cycle (`/dep-maintenance:run`) |
-| `skills/run/references/` | Package-manager differences, overrides, profile template, report format, verification, ledger design |
-| `skills/run/scripts/` | Deterministic parts: `ladder.mjs` (findings → rungs), `ticks.mjs` (PR ticks → orders), `guard.sh` (allowlist), `test.mjs` (self-checks) |
+| `skills/run/references/` | Package-manager differences, overrides, profile template, report format, verification, ledger design and its HTML shell (`ledger.html`) |
+| `skills/run/scripts/` | Deterministic parts: `ladder.mjs` (findings → rungs), `ticks.mjs` (PR rows: write, settle, read ticks back), `guard.sh` (allowlist), `test.mjs` (self-checks) |
 | `agents/` | `dep-scanner` and `dep-applier` (Haiku), `dep-verifier` (Sonnet), `dep-triage` (Sonnet; Opus for prod high/critical) |
 | `.github/workflows/cycle.yml` | Reusable workflow — monthly run and `@claude apply ticked` |
 | `.github/workflows/lint.yml` | actionlint, shellcheck and the script self-checks on every push |
@@ -18,7 +18,7 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 
 ## Add it to a project
 
-1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.1.0` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
+1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.2.0` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
 2. **Claude auth — one of:**
    - `ANTHROPIC_API_KEY` — **for org and shared repos.** Billed per use from the org's Console account, no 5-hour window, and no dependency on one person's subscription.
    - `CLAUDE_CODE_OAUTH_TOKEN` — from `claude setup-token`, for personal repos. Runs share that person's subscription usage window and stop when the token expires (one year) or the plan changes.
@@ -36,6 +36,18 @@ Put the token expiry dates in a calendar: an expired PAT stops publishing, an ex
 - Next month's run updates the same PR if it's still open: it re-runs from the base branch and carries ticked rungs as approvals.
 - A run that can't finish opens a draft PR (or comments on the open one) whose first line starts with ⛔.
 - Ledger, gate sheet, raw scan output and Claude's transcript (`claude-transcript.json`) are attached to the workflow run as artifacts. On a public repo anyone with read access can download them.
+
+## Token use
+
+Measured on the first AZUNA cycle (v1.0): $4.08, of which Opus triage was $2.86. Since then:
+
+- Triage runs on Sonnet; Opus only for a prod package with a high or critical advisory. Dev-only packages sharing a parent share one agent.
+- Agents write full results to files under `$OUT` (`findings-<heading>.json`, `triage/<package>.json`, the raw file) and reply with a summary, so the main thread's context — re-read every turn — holds only what it routes on.
+- Agents read tool output through `jq`, `--jq`, `head` and single-file diffs instead of printing it whole, and triage never re-runs `npm audit`.
+- PR rows come from `ticks.mjs --fill`/`--settle`, and the ledger's CSS from `ledger.html`, instead of being written out by the model.
+- The scanner, applier and triage skip the project's `CLAUDE.md` (`omitClaudeMd`); the verifier keeps it.
+
+`claude-transcript.json` in the run artifacts has `modelUsage` per model, to check a change against.
 
 ## Safety
 
