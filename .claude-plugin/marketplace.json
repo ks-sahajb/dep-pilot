@@ -1,6 +1,6 @@
 {
-  "name": "maintenance-skill",
-  "description": "Dependency-security maintenance plugin for JS/TS repos",
+  "name": "dep-pilot",
+  "description": "Dependency-security updates for JS/TS repos, as one reviewed PR",
   "owner": { "name": "ks-sahajb" },
-  "plugins": [{ "name": "dep-maintenance", "source": "./" }]
+  "plugins": [{ "name": "dep-pilot", "source": "./" }]
 }

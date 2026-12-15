@@ -1,6 +1,6 @@
-name: dep-maintenance
+name: dep-pilot
 
-# Reusable workflow. Callers copy examples/dep-maintenance.yml and pin `@<tag>`.
+# Reusable workflow. Callers copy examples/dep-pilot.yml and pin `@<tag>`.
 # Job `run`: Claude, read-only token, no write secret. Job `publish`: write token, no model.
 # Both check out this repo at the exact commit of this file (job.workflow_sha), so pinning the
 # caller's `uses:` pins the skill, the agents and the allowlist guard too.
@@ -13,7 +13,7 @@ on:
         type: string
         default: cycle
       base_branch:
-        description: "Branch the maintenance PR targets (default: repo default branch)"
+        description: "Branch the dep-pilot PR targets (default: repo default branch)"
         type: string
         default: ""
       timeout_minutes:
@@ -30,15 +30,15 @@ on:
       CLAUDE_CODE_OAUTH_TOKEN:
         description: "From `claude setup-token` — runs on that person's subscription and shares its usage window. Set this or ANTHROPIC_API_KEY."
         required: false
-      DEP_MAINTENANCE_ENV:
+      DEP_PILOT_ENV:
         description: "Optional dotenv lines (KEY=VALUE) the build and start need, e.g. a staging CMS URL. The model can read them: non-secret values only."
         required: false
-      DEP_MAINTENANCE_PR_TOKEN:
+      DEP_PILOT_PR_TOKEN:
         description: "Fine-grained token of a repo writer (Contents + Pull requests: write). The PR is authored by that person, so claude-code-action trusts it and '@claude apply ticked' can run npm. Used only by the publish job, which runs no model."
         required: true
 
 env:
-  BRANCH: deps/maintenance
+  BRANCH: dep-pilot/updates
 
 jobs:
   run:
@@ -48,7 +48,7 @@ jobs:
       github.event_name != 'issue_comment' || (
         github.event.issue.state == 'open' &&
         !startsWith(github.event.comment.body, '⛔') &&
-        !contains(github.event.comment.body, '<!-- dep-maintenance -->'))
+        !contains(github.event.comment.body, '<!-- dep-pilot -->'))
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout_minutes }}
     permissions:
@@ -77,7 +77,7 @@ jobs:
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          path: .dep-maintenance-plugin
+          path: .dep-pilot-plugin
           persist-credentials: false
 
       - name: Resolve base branch, open PR and month
@@ -89,18 +89,18 @@ jobs:
           ISSUE: ${{ github.event.issue.number }}
         run: |
           # Out of the project tree, so `git add -A` never stages it.
-          mv .dep-maintenance-plugin "$RUNNER_TEMP/plugin"
+          mv .dep-pilot-plugin "$RUNNER_TEMP/plugin"
           echo "PLUGIN=$RUNNER_TEMP/plugin" >> "$GITHUB_ENV"
-          OUT="$RUNNER_TEMP/dep-maintenance"; mkdir -p "$OUT"
+          OUT="$RUNNER_TEMP/dep-pilot"; mkdir -p "$OUT"
           echo "OUT=$OUT" >> "$GITHUB_ENV"
           # One month stamp for the whole run, in UTC, shared with publish.
           stamp=$(date -u +%Y-%m)
-          echo "DEP_MAINTENANCE_STAMP=$stamp" >> "$GITHUB_ENV"
+          echo "DEP_PILOT_STAMP=$stamp" >> "$GITHUB_ENV"
           echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           if [ "$MODE" = apply-ticked ]; then
             head=$(gh pr view "$ISSUE" --json headRefName -q .headRefName)
-            [ "$head" = "$BRANCH" ] || { echo "::error::PR #$ISSUE is not the maintenance PR"; exit 1; }
+            [ "$head" = "$BRANCH" ] || { echo "::error::PR #$ISSUE is not the dep-pilot PR"; exit 1; }
             pr=$ISSUE
             git checkout -B "$BRANCH" "origin/$BRANCH"
           else
@@ -110,7 +110,7 @@ jobs:
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
           if [ -n "$pr" ]; then
             gh pr view "$pr" --json body -q .body > "$OUT/previous-pr-body.md"
-            echo "DEP_MAINTENANCE_PR_BODY=$OUT/previous-pr-body.md" >> "$GITHUB_ENV"
+            echo "DEP_PILOT_PR_BODY=$OUT/previous-pr-body.md" >> "$GITHUB_ENV"
           fi
 
       - name: Node version
@@ -137,7 +137,7 @@ jobs:
 
       - name: Export project env
         env:
-          DOTENV: ${{ secrets.DEP_MAINTENANCE_ENV }}
+          DOTENV: ${{ secrets.DEP_PILOT_ENV }}
         run: |
           printf '%s\n' "$DOTENV" | while IFS= read -r line; do
             case "$line" in ''|\#*) continue ;; esac
@@ -149,7 +149,7 @@ jobs:
       - name: Run the cycle
         uses: anthropics/claude-code-action@acfe7992852970efb4fee683d63d628e3e52df67 # v1.0.285
         env:
-          DEP_MAINTENANCE_OUT: ${{ env.OUT }}
+          DEP_PILOT_OUT: ${{ env.OUT }}
           # Headless runs end when the model ends its turn; backgrounded subagents would die with it.
           CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
           # No CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: on Linux it also sandboxes Bash, and the sandbox keeps
@@ -160,7 +160,7 @@ jobs:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
-          prompt: /dep-maintenance:run ${{ inputs.mode == 'apply-ticked' && 'apply-ticked' || 'unattended' }}
+          prompt: /dep-pilot:run ${{ inputs.mode == 'apply-ticked' && 'apply-ticked' || 'unattended' }}
           # Main thread on Sonnet; agents/*.md set each subagent's model, effort and maxTurns.
           # git commit/push and gh's writing commands are denied: publishing belongs to the publish job alone.
           # Triage reads release notes with `gh api` / `gh release view`; this job's token is read-only anyway.
@@ -179,11 +179,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cp "$RUNNER_TEMP/claude-execution-output.json" "$OUT/claude-transcript.json" 2>/dev/null || true
-          # Without a shell the model can't read DEP_MAINTENANCE_OUT and falls back to the interactive
-          # default, maintenance-reports/ in the project. Those are reports, not changes: move them out.
-          if [ -d maintenance-reports ]; then
-            cp -n maintenance-reports/* "$OUT"/ 2>/dev/null || true
-            rm -rf maintenance-reports
+          # Without a shell the model can't read DEP_PILOT_OUT and falls back to the interactive
+          # default, dep-pilot-reports/ in the project. Those are reports, not changes: move them out.
+          if [ -d dep-pilot-reports ]; then
+            cp -n dep-pilot-reports/* "$OUT"/ 2>/dev/null || true
+            rm -rf dep-pilot-reports
           fi
           # No report means Claude stopped early; surface its own last words (usage limit, turn cap, auth).
           if [ ! -s "$OUT/pr-body.md" ] && [ -s "$OUT/claude-transcript.json" ]; then
@@ -202,7 +202,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: dep-maintenance-${{ github.run_id }}
+          name: dep-pilot-${{ github.run_id }}
           path: ${{ env.OUT }}
           include-hidden-files: true
           retention-days: 90
@@ -211,11 +211,11 @@ jobs:
     needs: run
     if: ${{ !cancelled() && needs.run.outputs.base != '' }}
     runs-on: ubuntu-latest
-    # Pushing, commenting and PR edits use DEP_MAINTENANCE_PR_TOKEN; github.token only downloads the artifact.
+    # Pushing, commenting and PR edits use DEP_PILOT_PR_TOKEN; github.token only downloads the artifact.
     permissions:
       contents: read
     env:
-      GH_TOKEN: ${{ secrets.DEP_MAINTENANCE_PR_TOKEN }}
+      GH_TOKEN: ${{ secrets.DEP_PILOT_PR_TOKEN }}
       MODE: ${{ inputs.mode }}
       BASE: ${{ needs.run.outputs.base }}
       PR: ${{ needs.run.outputs.pr }}
@@ -227,7 +227,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          token: ${{ secrets.DEP_MAINTENANCE_PR_TOKEN }}
+          token: ${{ secrets.DEP_PILOT_PR_TOKEN }}
 
       # The artifact came out of a job that read untrusted text: the guard re-runs here from a clean plugin checkout.
       - name: Check out the plugin at this workflow's commit
@@ -235,13 +235,13 @@ jobs:
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
-          path: .dep-maintenance-plugin
+          path: .dep-pilot-plugin
           persist-credentials: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
-          name: dep-maintenance-${{ github.run_id }}
+          name: dep-pilot-${{ github.run_id }}
           path: ${{ runner.temp }}/out
 
       - name: Apply, commit, push, open or update the PR
@@ -249,7 +249,7 @@ jobs:
           OUT: ${{ runner.temp }}/out
         run: |
           set -euo pipefail
-          mv .dep-maintenance-plugin "$RUNNER_TEMP/plugin"
+          mv .dep-pilot-plugin "$RUNNER_TEMP/plugin"
           guard="$RUNNER_TEMP/plugin/skills/run/scripts/guard.sh"
           STAMP=${STAMP:-$(date -u +%Y-%m)}
           body="$OUT/pr-body.md"
@@ -279,7 +279,7 @@ jobs:
 
           # A failed cycle never overwrites last month's PR branch; it only reports.
           if [ "$failed" = true ] && [ -n "$PR" ]; then
-            { cat "$body"; printf '\n<!-- dep-maintenance -->\n'; } > "$body.comment"
+            { cat "$body"; printf '\n<!-- dep-pilot -->\n'; } > "$body.comment"
             gh pr comment "$PR" --body-file "$body.comment"
             exit 0
           fi
@@ -287,7 +287,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ "$changed" = true ]; then
-            git commit -q -m "chore(deps): dependency maintenance $STAMP"
+            git commit -q -m "chore(deps): dep-pilot $STAMP"
             if [ "$MODE" = apply-ticked ]; then git push origin "$BRANCH"; else git push -f origin "$BRANCH"; fi
           elif [ -n "$PR" ] && [ "$MODE" = cycle ]; then
             gh pr close "$PR" --delete-branch --comment "Superseded: this month's cycle found nothing left to change on $BASE."
@@ -295,16 +295,16 @@ jobs:
           elif [ -z "$PR" ]; then
             [ "$failed" = true ] || { echo "Nothing to change and no open PR."; exit 0; }
             # A failure with nothing to show still gets a draft PR, so someone notices.
-            git commit -q --allow-empty -m "chore(deps): dependency maintenance $STAMP (not completed)"
+            git commit -q --allow-empty -m "chore(deps): dep-pilot $STAMP (not completed)"
             git push -f origin "$BRANCH"
           fi
 
-          title="chore(deps): dependency maintenance $STAMP"
+          title="chore(deps): dep-pilot $STAMP"
           if [ -n "$PR" ]; then
             gh pr edit "$PR" --title "$title" --body-file "$body"
             # Ticks leave no trace in the timeline: say who asked and what came of it. The marker keeps this comment from triggering a run.
             if [ "$MODE" = apply-ticked ]; then
-              printf 'Applied the versions picked by @%s.\n\n%s\n\n<!-- dep-maintenance -->\n' "$ACTOR" "$(head -1 "$body")" > "$body.comment"
+              printf 'Applied the versions picked by @%s.\n\n%s\n\n<!-- dep-pilot -->\n' "$ACTOR" "$(head -1 "$body")" > "$body.comment"
               gh pr comment "$PR" --body-file "$body.comment"
             fi
           else

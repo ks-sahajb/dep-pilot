@@ -4,7 +4,7 @@
 # Run from the project root with the changes staged (`git add -A`). Compares against HEAD.
 set -euo pipefail
 
-allow='^(.*/)?(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|yarn\.lock|\.yarnrc\.yml|bun\.lockb?|bunfig\.toml|\.nvmrc|\.node-version|Dockerfile[^/]*)$|^\.github/dep-maintenance\.md$'
+allow='^(.*/)?(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|yarn\.lock|\.yarnrc\.yml|bun\.lockb?|bunfig\.toml|\.nvmrc|\.node-version|Dockerfile[^/]*)$|^\.github/dep-pilot\.md$'
 bad=$(git diff --cached --name-only | grep -Ev "$allow" || true)
 added() { git diff --cached -U0 -- "$@" | grep -E '^[+][^+]' || true; }
 

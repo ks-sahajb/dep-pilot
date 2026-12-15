@@ -1,6 +1,6 @@
 ---
 name: dep-triage
-description: Researches ONE package's version ladder for the dep-maintenance cycle — reads what shipped from the installed version to the top rung once, tags each change with the version it lands in, checks whether this codebase reaches it — and returns a verdict per rung as JSON.
+description: Researches ONE package's version ladder for the dep-pilot cycle — reads what shipped from the installed version to the top rung once, tags each change with the version it lands in, checks whether this codebase reaches it — and returns a verdict per rung as JSON.
 tools: Bash, Read, Grep, Glob, WebFetch, WebSearch
 model: sonnet
 effort: medium

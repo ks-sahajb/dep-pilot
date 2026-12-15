@@ -1,6 +1,6 @@
 ---
 name: dep-applier
-description: Carries out ONE mechanical dependency change order for the dep-maintenance cycle — patch pass, toolchain refresh, emptying overrides, applying or reverting a list of decided version moves — installs, loops audit → scoped pin until each target sticks, verifies the lockfile, and returns a JSON receipt.
+description: Carries out ONE mechanical dependency change order for the dep-pilot cycle — patch pass, toolchain refresh, emptying overrides, applying or reverting a list of decided version moves — installs, loops audit → scoped pin until each target sticks, verifies the lockfile, and returns a JSON receipt.
 tools: Bash, Read, Edit, Write, Grep, Glob
 model: haiku
 effort: medium

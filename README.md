@@ -1,6 +1,6 @@
-# maintenance-skill
+# dep-pilot
 
-A Claude Code plugin (`dep-maintenance`) that runs a monthly dependency-security cycle on any npm, pnpm, yarn or bun repo and reports it as one pull request.
+A Claude Code plugin (`dep-pilot`) that runs a monthly dependency-security cycle on any npm, pnpm, yarn or bun repo and reports it as one pull request.
 
 What a cycle does: scans the base branch, bumps patch releases, re-derives overrides, builds a **version ladder** for every vulnerable package (one rung per fix version, each saying which advisories it clears), offers an upgrade of the parent package wherever one fixes a nested package without an override, researches the risky rungs in parallel, applies the highest rung that's safe, proves the app still builds and serves against a baseline, reverts any regression, and writes a PR whose first line is the verdict. Major rungs are always held for a human. The full step list is in [`skills/run/SKILL.md`](skills/run/SKILL.md).
 
@@ -8,29 +8,29 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 
 | Path | What |
 |---|---|
-| `skills/run/SKILL.md` | The cycle (`/dep-maintenance:run`) |
-| `skills/setup/SKILL.md` | Setup in a new project (`/dep-maintenance:setup`) |
+| `skills/run/SKILL.md` | The cycle (`/dep-pilot:run`) |
+| `skills/setup/SKILL.md` | Setup in a new project (`/dep-pilot:setup`) |
 | `skills/run/references/` | Package-manager differences, overrides, profile template, report format, verification, ledger design and its HTML shell (`ledger.html`) |
 | `skills/run/scripts/` | Deterministic parts: `ladder.mjs` (findings → rungs), `ticks.mjs` (PR rows: write, settle, read ticks back), `guard.sh` (allowlist), `test.mjs` (self-checks) |
 | `agents/` | `dep-scanner` and `dep-applier` (Haiku), `dep-verifier` (Sonnet), `dep-triage` (Sonnet; Opus for prod high/critical) |
 | `.github/workflows/cycle.yml` | Reusable workflow — monthly run, and applying the versions picked in the PR |
 | `.github/workflows/lint.yml` | actionlint, shellcheck and the script self-checks on every push |
-| `examples/dep-maintenance.yml` | The caller workflow a project copies |
+| `examples/dep-pilot.yml` | The caller workflow a project copies |
 
 ## Add it to a project
 
-**Fastest:** install the plugin once (see *Local use*), then run `/dep-maintenance:setup` in the project. It checks that a clean checkout installs, builds and serves, writes the two files below, opens a setup PR, and lists only the secrets you still need. To move a project to a newer release, run it again.
+**Fastest:** install the plugin once (see *Local use*), then run `/dep-pilot:setup` in the project. It checks that a clean checkout installs, builds and serves, writes the two files below, opens a setup PR, and lists only the secrets you still need. To move a project to a newer release, run it again.
 
 By hand:
 
-1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.6.1` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
+1. **Workflow.** Copy `examples/dep-pilot.yml` to the project's `.github/workflows/`. Keep `@v2.0.0` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
 2. **Claude auth — one of:**
    - `ANTHROPIC_API_KEY` — **for org and shared repos.** Billed per use from the org's Console account, no 5-hour window, and no dependency on one person's subscription.
    - `CLAUDE_CODE_OAUTH_TOKEN` — from `claude setup-token`, for personal repos. Runs share that person's subscription usage window and stop when the token expires (one year) or the plan changes.
-3. **`DEP_MAINTENANCE_PR_TOKEN`** — a fine-grained personal access token of someone with write access, scoped to **this repo only**, with **Contents** and **Pull requests** read/write. The PR is opened as that person: `claude-code-action` blocks `npm`/`node` on PRs whose author lacks write access (bots included), which would leave `@claude apply ticked` unable to install. Only the publish job sees it, and that job runs no model. Also, the project's own CI runs on the PR, as it would for any human PR.
-4. **`DEP_MAINTENANCE_ENV`** — optional dotenv lines the build and start need, e.g. a staging CMS URL. Single-line values only. **Non-secret values only**: the build runs in the model's shell, so the model can read them.
-5. **Org settings** (org repos): if the org restricts actions, allow `ks-sahajb/maintenance-skill`, `anthropics/claude-code-action` and the `actions/*` ones.
-6. **Profile.** Commit `.github/dep-maintenance.md` (template: `skills/run/references/profile.md`), or let the first run draft it and correct its `(guessed)` fields in the PR.
+3. **`DEP_PILOT_PR_TOKEN`** — a fine-grained personal access token of someone with write access, scoped to **this repo only**, with **Contents** and **Pull requests** read/write. The PR is opened as that person: `claude-code-action` blocks `npm`/`node` on PRs whose author lacks write access (bots included), which would leave `@claude apply ticked` unable to install. Only the publish job sees it, and that job runs no model. Also, the project's own CI runs on the PR, as it would for any human PR.
+4. **`DEP_PILOT_ENV`** — optional dotenv lines the build and start need, e.g. a staging CMS URL. Single-line values only. **Non-secret values only**: the build runs in the model's shell, so the model can read them.
+5. **Org settings** (org repos): if the org restricts actions, allow `ks-sahajb/dep-pilot`, `anthropics/claude-code-action` and the `actions/*` ones.
+6. **Profile.** Commit `.github/dep-pilot.md` (template: `skills/run/references/profile.md`), or let the first run draft it and correct its `(guessed)` fields in the PR.
    - **Several package folders** (e.g. `client/` + `server/`, each with its own lockfile, no root `package.json`): list them under `## Packages`. One run covers every folder in one PR; rows say which folder a package is in. All folders must use the same package manager.
    - **App needs a local backend** (e.g. a CMS in `server/`): commit a script that starts it, runs a command, and stops it, and use it in the profile's Checks and Start — each Bash call in CI runs in its own process namespace, so a server started in one call is gone in the next.
 7. **First run** from the Actions tab (`workflow_dispatch`), then check the PR.
@@ -73,12 +73,22 @@ Measured on the first AZUNA cycle (v1.0): $4.08, of which Opus triage was $2.86.
 
 Push to `main`, wait for `lint` to pass, then tag: `git tag v1.x.y && git push origin v1.x.y`. Projects move to it by editing the tag in their caller workflow — so a bad push never reaches a project by itself.
 
+## Upgrading from v1 (`dep-maintenance`)
+
+v2.0.0 renamed the plugin from `dep-maintenance` (repo `maintenance-skill`) to `dep-pilot`. Running `/dep-pilot:setup` in the project does steps 2–3 for you.
+
+1. Merge or close the open PR on `deps/maintenance`, then delete that branch. v2 uses `dep-pilot/updates`.
+2. `git mv .github/workflows/dep-maintenance.yml .github/workflows/dep-pilot.yml` and replace its contents with `examples/dep-pilot.yml`.
+3. `git mv .github/dep-maintenance.md .github/dep-pilot.md`.
+4. Set the secrets under their new names, then delete the old ones: `DEP_PILOT_PR_TOKEN` (was `DEP_MAINTENANCE_PR_TOKEN`) and, if you used it, `DEP_PILOT_ENV` (was `DEP_MAINTENANCE_ENV`). `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY` keep their names.
+5. Locally: `claude plugin uninstall dep-maintenance@maintenance-skill`, `claude plugin marketplace remove maintenance-skill`, then install as below.
+
 ## Local use
 
 ```bash
-claude plugin marketplace add ks-sahajb/maintenance-skill
-claude plugin install dep-maintenance@maintenance-skill
-claude plugin marketplace update maintenance-skill   # after each release
+claude plugin marketplace add ks-sahajb/dep-pilot
+claude plugin install dep-pilot@dep-pilot
+claude plugin marketplace update dep-pilot   # after each release
 ```
 
-Then `/dep-maintenance:run` in a project: interactive, asks about each ladder, writes reports to `maintenance-reports/` and commits to a local `deps/maintenance-YYYY-MM` branch.
+Then `/dep-pilot:run` in a project: interactive, asks about each ladder, writes reports to `dep-pilot-reports/` and commits to a local `dep-pilot/updates-YYYY-MM` branch.

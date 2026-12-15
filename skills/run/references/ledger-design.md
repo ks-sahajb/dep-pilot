@@ -66,7 +66,7 @@ Order them so the answer comes before the audit trail:
 5. **What next month inherits.**
 6. **Surfaced, but not dependency work.**
 
-Footer points at `maintenance-reports/${STAMP}-raw-output.md` and states what the working tree
+Footer points at `dep-pilot-reports/${STAMP}-raw-output.md` and states what the working tree
 carries.
 
 ## The gate sheet
