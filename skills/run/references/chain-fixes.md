@@ -6,6 +6,14 @@ Mechanics for nested findings — a vulnerable package some other dependency pul
 
 Per manager, in `package-managers.md` → Overrides. Write to the file the installed version actually reads; a pin in an ignored field is a silent no-op.
 
+## Parent rungs — upgrade before you pin
+
+A pin forces a version the parent never declared; a newer parent that asks for the fix itself is the change its authors tested. `ladder.mjs` looks for one per nested finding: across each parent's current major, the newest patch on the lowest minor line whose dependency ranges move every chain through that parent onto a fixed version, or drop the package. It adds that version to the parent's ladder with `fixes_nested`, and marks the nested entry with `parent_rungs`.
+
+A chain only counts as moved when the lockfile would move it. A package manager keeps an installed version whenever the new range still allows it, along with everything locked beneath it, so each link must settle on a version not yet installed until the vulnerable package itself is reached. A peer the project declares is the project's copy and never moves with the parent. A failed lookup, an alias or a git range is unknown, and unknown is never a fix — the pin stays the route.
+
+The two routes can stack: a package pulled in through two parents may clear through one parent's rung and still need a pin under the other.
+
 ## Scope every pin to its chain
 
 Write the manager's chain-scoped form (pnpm `"parent>package"`, npm nested object, yarn `"parent/package"`). The chain comes straight from the audit's paths (`.>next>postcss` → parent `next`, package `postcss`).

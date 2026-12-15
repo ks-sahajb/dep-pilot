@@ -35,7 +35,10 @@ export function writeRows(entry, applied, verdicts = {}) {
   const risk = serious(rungs.at(-1).clears.concat(entry.carried.map(() => ({}))));
   const meta = { ...(entry.root && entry.root !== '.' && { root: entry.root }), package: pkg, installed, applied, kind: entry.direct ? 'direct' : 'nested', chains: entry.chains, direct: entry.direct };
   const folder = meta.root ? ` in \`${meta.root}/\`` : '';
-  const lines = [`<!-- dm ${JSON.stringify(meta)} -->`, `**${pkg}** \`${installed}\`${folder} — ${where} · ${plural(all, 'known issue')}${risk ? ` (${risk})` : ''}`];
+  // A parent rung fixes this package by upgrading what pulls it in; its row sits in the parent's group.
+  const copy = parents.length > 1 ? 'the copy under it' : 'it';
+  const upgrade = (entry.parent_rungs || []).map(p => `upgrading ${p.parent} to \`${p.version}\` fixes ${copy} (its row)`).join(', ');
+  const lines = [`<!-- dm ${JSON.stringify(meta)} -->`, `**${pkg}** \`${installed}\`${folder} — ${where} · ${plural(all, 'known issue')}${risk ? ` (${risk})` : ''}${upgrade ? ` · ${upgrade}` : ''}`];
   let warned = null; // a rung carries every change below it, so a warning holds for the rungs above it
   for (const r of rungs) {
     const v = verdicts[r.version], hi = serious(r.clears);
@@ -46,7 +49,8 @@ export function writeRows(entry, applied, verdicts = {}) {
       : v?.verdict === 'auto-apply' || r.class === 'patch' ? '✅ checked, safe'
       : 'not checked';
     if (v?.verdict === 'needs-human' && !warned) warned = r.version;
-    const parts = [`${fixes}${hi ? ` (${hi})` : ''}`, note, r.newest_patch && r.version !== applied && 'newest', r.version === applied && '**applied now**'].filter(Boolean);
+    const nested = r.fixes_nested && `fixes ${r.fixes_nested.join(', ')} with no override`;
+    const parts = [`${fixes}${hi ? ` (${hi})` : ''}`, nested, note, r.newest_patch && r.version !== applied && 'newest', r.version === applied && '**applied now**'].filter(Boolean);
     lines.push(`- [${r.version === applied ? 'x' : ' '}] <!-- pick ${pkg}@${r.version} --> \`${r.version}\` — ${parts.join(' · ')}`);
   }
   return lines.join('\n');
