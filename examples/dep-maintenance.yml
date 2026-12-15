@@ -8,11 +8,10 @@ on:
   schedule:
     - cron: "0 22 23 * *" # 24th of each month, 03:30 IST
   workflow_dispatch:
+  # `@claude apply ticked` on the maintenance PR applies the ticked versions. Ticking a box edits the PR
+  # body, which is deliberately no trigger: every edit would leave a skipped run in the history.
   issue_comment:
     types: [created]
-  # Ticking "Done choosing — apply my picks" in the PR description edits the body.
-  pull_request:
-    types: [edited]
 
 # Jobs opt in to exactly what they use.
 permissions: {}
@@ -37,21 +36,12 @@ jobs:
       DEP_MAINTENANCE_PR_TOKEN: ${{ secrets.DEP_MAINTENANCE_PR_TOKEN }}
 
   apply-ticked:
-    # Either the "Done choosing" box went from unticked to ticked in the maintenance PR's body (only
-    # people with write access can edit it; the bot's own rewrites leave it unticked, so they never
-    # match), or a writer commented `@claude apply ticked`.
+    # A writer commented `@claude apply ticked` on a PR.
     if: >-
-      (github.event_name == 'pull_request' &&
-        github.event.pull_request.state == 'open' &&
-        github.event.pull_request.head.ref == 'deps/maintenance' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        github.event.changes.body &&
-        contains(github.event.pull_request.body, '- [x] <!-- apply -->') &&
-        !contains(github.event.changes.body.from, '- [x] <!-- apply -->')) ||
-      (github.event_name == 'issue_comment' &&
+      github.event_name == 'issue_comment' &&
         github.event.issue.pull_request &&
         contains(github.event.comment.body, '@claude apply ticked') &&
-        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     # Cycle and apply-ticked share the branch, so they never run at once. Job-level, so unrelated
     # comments (skipped jobs) never join the queue. GitHub keeps one pending run per group: several
     # `@claude apply ticked` comments made while a run is going collapse into one.

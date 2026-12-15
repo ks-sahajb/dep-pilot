@@ -40,9 +40,9 @@ Put the token expiry dates in a calendar: an expired PAT stops publishing, an ex
 ## Using the PR
 
 - The PR opens with one line and one highlighted box saying whether anything needs you, then *What changed* and a before → after security table. Everything else is folded.
-- **Your choice** lists each package that has more than one fixing version: one checkbox per version, saying how many issues it fixes and whether it was checked safe (✅) or needs a person (⚠️); the applied one is ticked. **Tick one version per package, then tick _Done choosing — apply my picks_.** That box re-runs the cycle on your picks, and the bot replies saying who asked. Commenting `@claude apply ticked` does the same. Only people with write access can tick.
+- **Your choice** lists each package that has more than one fixing version: one checkbox per version, saying how many issues it fixes and whether it was checked safe (✅) or needs a person (⚠️); the applied one is ticked. **Tick one version per package, then comment `@claude apply ticked`.** That comment re-runs the cycle on your picks, and the bot replies saying who asked. Only people with write access can tick.
 - A package pulled in by another one can also be fixed by upgrading that parent: its row says *upgrading X to `v` fixes it (its row)*, and the parent's row says *fixes … with no override*. Prefer the parent upgrade; the override versions stay as the fallback.
-- Picking a lower version backs off; what it leaves open moves to *Not fixed yet*. Two ticks on one package: that package is left alone and the PR says so. If an apply run fails, untick and re-tick *Done choosing* to retry.
+- Picking a lower version backs off; what it leaves open moves to *Not fixed yet*. Two ticks on one package: that package is left alone and the PR says so. If an apply run fails, comment again to retry. Ticking alone starts nothing, so it leaves no runs in the Actions history.
 - The ticks are read from hidden `<!-- pick … -->` markers, so the visible wording can change without breaking anything.
 - Next month's run updates the same PR if it's still open: it re-runs from the base branch and carries ticked rungs as approvals.
 - A run that can't finish opens a draft PR (or comments on the open one) whose first line starts with ⛔.

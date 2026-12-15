@@ -61,25 +61,24 @@ assert.match(rev, /- \[x\] <!-- pick postcss@8\.5\.18 --> `8\.5\.18` — fixes 3
 assert.match(rev, /pick postcss@8\.5\.23 --> `8\.5\.23` — fixes all 4 \(2 high\) · ⚠️ stricter source maps/);
 assert.match(rev, /pick postcss@8\.5\.35 --> `8\.5\.35` — fixes all 4 \(2 high\) · ⚠️ includes the `8\.5\.23` change · newest/);
 assert.match(rev, /pulled in by next · 4 known issues \(2 high\)/);
-assert.match(rev, /- \[ \] <!-- apply -->/);
+assert.match(rev, /comment `@claude apply ticked`/);
 assert.match(app, /- \[x\] <!-- pick x@7\.0\.41 -->/);
 assert.doesNotMatch(filled, /pick y@/);
 const pick = (b, from, to) => b.replace(`- [x] <!-- pick ${from} -->`, `- [ ] <!-- pick ${from} -->`).replace(`- [ ] <!-- pick ${to} -->`, `- [x] <!-- pick ${to} -->`);
 const rt = readTicks(filled);
-assert.deepEqual([rt.apply, rt.conflicts, rt.requested], [[], [], false]);
-const ticked = pick(filled, 'postcss@8.5.18', 'postcss@8.5.12').replace('- [ ] <!-- apply -->', '- [x] <!-- apply -->');
+assert.deepEqual([rt.apply, rt.conflicts], [[], []]);
+const ticked = pick(filled, 'postcss@8.5.18', 'postcss@8.5.12');
 const tt = readTicks(ticked);
-assert.deepEqual([tt.apply.map(a => a.to), tt.requested], [['8.5.12'], true]);
+assert.deepEqual(tt.apply.map(a => a.to), ['8.5.12']);
 // Scoped names split on the last @.
 assert.equal(readTicks('<!-- dm {"package":"@a/b","installed":"1.0.0","applied":null} -->\n- [x] <!-- pick @a/b@1.2.0 --> `1.2.0`').apply[0].to, '1.2.0');
 
-// settle: after the apply moved postcss to 8.5.12, the body says so, the apply box is clear, no orders left.
+// settle: after the apply moved postcss to 8.5.12, the body says so, no orders left.
 const settled = settleRows(ticked, mm => ({ 'postcss@8.4.31': '8.5.12' })[`${mm.package}@${mm.installed}`]);
 assert.match(settled, /"applied":"8\.5\.12"/);
 assert.match(settled, /- \[x\] <!-- pick postcss@8\.5\.12 --> .* · \*\*applied now\*\*$/m);
 assert.doesNotMatch(settled, /8\.5\.18` .*applied now/);
-assert.match(settled, /- \[ \] <!-- apply -->/);
-assert.deepEqual([readTicks(settled).apply, readTicks(settled).requested], [[], false]);
+assert.deepEqual(readTicks(settled).apply, []);
 
 // --- roots: the same package in two folders gets two ladders, two groups and two keys.
 const two = buildLadders(['client', 'server'].map(root => ({ ...f('CVE-45623', 'high', '8.5.12'), root })), () => postcss);
