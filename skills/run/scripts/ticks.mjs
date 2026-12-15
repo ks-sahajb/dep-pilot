@@ -4,7 +4,7 @@
 // Each row group starts with `<!-- dm {json} -->`; its checkbox lines are `- [x] <!-- pick pkg@version --> …`
 // (v1.1 bodies: `- [x] **pkg** → version …`, still read). Parse markers, never the visible text.
 // One tick that differs from `applied` is an order; no tick, or the applied one, changes nothing;
-// two or more ticks are a conflict and that package is left alone. `- [x] <!-- apply -->` sets `requested`.
+// two or more ticks are a conflict and that package is left alone.
 //   node ticks.mjs --settle <pr-body.md> <applied.json>
 // (apply-ticked) rewrites each group's marker and ticks in place to what the tree now holds.
 //   node ticks.mjs --fill <pr-body.md> <ladders.json> <applied.json> <triage-dir>
@@ -23,7 +23,8 @@ const serious = list => ['critical', 'high'].map(s => [s, list.filter(c => c.sev
 // The applied.json key for a ladder entry or marker: `pkg@installed`, prefixed `<root>/` outside the repo root.
 export const keyOf = e => `${e.root && e.root !== '.' ? `${e.root}/` : ''}${e.package}@${e.installed}`;
 
-export const APPLY_LINE = '- [ ] <!-- apply --> **Done choosing — apply my picks**';
+// Ticks edit the PR body, which triggers nothing; the comment is the one trigger.
+export const APPLY_LINE = '**When you are done, comment `@claude apply ticked` on this PR.**';
 
 // One group per ladder entry with a choice. `applied` is the version the tree holds now (or null);
 // `verdicts` maps rung version → {verdict, why} from triage.
@@ -35,7 +36,10 @@ export function writeRows(entry, applied, verdicts = {}) {
   const risk = serious(rungs.at(-1).clears.concat(entry.carried.map(() => ({}))));
   const meta = { ...(entry.root && entry.root !== '.' && { root: entry.root }), package: pkg, installed, applied, kind: entry.direct ? 'direct' : 'nested', chains: entry.chains, direct: entry.direct };
   const folder = meta.root ? ` in \`${meta.root}/\`` : '';
-  const lines = [`<!-- dm ${JSON.stringify(meta)} -->`, `**${pkg}** \`${installed}\`${folder} — ${where} · ${plural(all, 'known issue')}${risk ? ` (${risk})` : ''}`];
+  // A parent rung fixes this package by upgrading what pulls it in; its row sits in the parent's group.
+  const copy = parents.length > 1 ? 'the copy under it' : 'it';
+  const upgrade = (entry.parent_rungs || []).map(p => `upgrading ${p.parent} to \`${p.version}\` fixes ${copy} (its row)`).join(', ');
+  const lines = [`<!-- dm ${JSON.stringify(meta)} -->`, `**${pkg}** \`${installed}\`${folder} — ${where} · ${plural(all, 'known issue')}${risk ? ` (${risk})` : ''}${upgrade ? ` · ${upgrade}` : ''}`];
   let warned = null; // a rung carries every change below it, so a warning holds for the rungs above it
   for (const r of rungs) {
     const v = verdicts[r.version], hi = serious(r.clears);
@@ -46,14 +50,15 @@ export function writeRows(entry, applied, verdicts = {}) {
       : v?.verdict === 'auto-apply' || r.class === 'patch' ? '✅ checked, safe'
       : 'not checked';
     if (v?.verdict === 'needs-human' && !warned) warned = r.version;
-    const parts = [`${fixes}${hi ? ` (${hi})` : ''}`, note, r.newest_patch && r.version !== applied && 'newest', r.version === applied && '**applied now**'].filter(Boolean);
+    const nested = r.fixes_nested && `fixes ${r.fixes_nested.join(', ')} with no override`;
+    const parts = [`${fixes}${hi ? ` (${hi})` : ''}`, nested, note, r.newest_patch && r.version !== applied && 'newest', r.version === applied && '**applied now**'].filter(Boolean);
     lines.push(`- [${r.version === applied ? 'x' : ' '}] <!-- pick ${pkg}@${r.version} --> \`${r.version}\` — ${parts.join(' · ')}`);
   }
   return lines.join('\n');
 }
 
 // Review: nothing applied, or a rung above the applied one (an allowed one would have been applied).
-// Applied: the other ladders. The apply checkbox follows the review rows whenever any rows exist.
+// Applied: the other ladders. The apply instruction follows the review rows whenever any rows exist.
 export function fillRows(body, ladders, appliedOf, verdictsOf) {
   const review = [], done = [];
   for (const e of ladders) {
@@ -64,17 +69,16 @@ export function fillRows(body, ladders, appliedOf, verdictsOf) {
     else if (e.ladder) done.push(writeRows(e, applied, verdicts));
   }
   const choose = review.length
-    ? `Pick **one** version per package — lower changes less, higher fixes more. Then tick the last box.\n\n${review.join('\n\n')}\n\n${APPLY_LINE}`
-    : done.length ? `Nothing needs a choice. To change an applied version, tick it under *Change an applied version*, then tick:\n\n${APPLY_LINE}` : 'Nothing needs a choice.';
+    ? `Pick **one** version per package — lower changes less, higher fixes more.\n\n${review.join('\n\n')}\n\n${APPLY_LINE}`
+    : done.length ? `Nothing needs a choice. To change an applied version, tick it under *Change an applied version*.\n\n${APPLY_LINE}` : 'Nothing needs a choice.';
   return body.replace('{{rows:review}}', choose).replace('{{rows:applied}}', done.join('\n\n') || '_No alternatives._');
 }
 
 const PICK = /^\s*- \[([ xX])\] <!-- pick (.+)@([^@\s]+) -->/;
 const OLD = /^\s*- \[([ xX])\] \*\*([^*\s]+)\*\* → (\S+)/;
-const APPLY = /^\s*- \[[xX]\] <!-- apply -->/;
 
 export function readTicks(body) {
-  const out = { apply: [], unchanged: [], conflicts: [], requested: false };
+  const out = { apply: [], unchanged: [], conflicts: [] };
   let group = null;
   const flush = () => {
     if (!group) return;
@@ -85,7 +89,6 @@ export function readTicks(body) {
     group = null;
   };
   for (const line of body.split('\n')) {
-    if (APPLY.test(line)) { out.requested = true; continue; }
     const m = /^\s*<!--\s*dm\s+(\{.*\})\s*-->\s*$/.exec(line);
     if (m) { flush(); group = { meta: JSON.parse(m[1]), ticked: [] }; continue; }
     const row = PICK.exec(line) || OLD.exec(line);
@@ -95,11 +98,10 @@ export function readTicks(body) {
   return out;
 }
 
-// apply-ticked: move each touched group's marker and tick to what the tree now holds, and clear the apply box.
+// apply-ticked: move each touched group's marker and tick to what the tree now holds.
 export function settleRows(body, appliedOf) {
   let meta = null, to;
   return body.split('\n').map(line => {
-    if (/^\s*- \[[ xX]\] <!-- apply -->/.test(line)) return line.replace(/\[[xX]\]/, '[ ]');
     const m = /^(\s*)<!--\s*dm\s+(\{.*\})\s*-->\s*$/.exec(line);
     if (m) {
       meta = JSON.parse(m[2]); to = appliedOf(meta);

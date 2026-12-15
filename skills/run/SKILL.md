@@ -1,6 +1,6 @@
 ---
 name: run
-description: Runs the monthly dependency-security cycle on an npm, pnpm, yarn or bun repo — scans, bumps each vulnerable package along a version ladder by bump class, triages risky bumps, verifies against a baseline, and reports one PR. Use when the scheduled dep-maintenance workflow fires, when someone ticks *Done choosing* in a maintenance PR or comments `@claude apply ticked`, or when someone runs the cycle by hand.
+description: Runs the monthly dependency-security cycle on an npm, pnpm, yarn or bun repo — scans, bumps each vulnerable package along a version ladder by bump class, triages risky bumps, verifies against a baseline, and reports one PR. Use when the scheduled dep-maintenance workflow fires, when someone comments `@claude apply ticked` on a maintenance PR, or when someone runs the cycle by hand.
 argument-hint: "[unattended | apply-ticked]"
 disable-model-invocation: true
 ---
@@ -11,7 +11,7 @@ Runs in the project root it's invoked from. `SKILL_DIR` is this skill's base dir
 
 Three ideas drive every decision:
 
-- **Ladder.** A vulnerable package can have several advisories, each fixed in a different version. `scripts/ladder.mjs` turns them into **rungs**: the lowest version clearing each advisory, plus the newest patch on the line that clears them all. Each rung records what it clears. The **default rung** is that newest patch on the clear-all line.
+- **Ladder.** A vulnerable package can have several advisories, each fixed in a different version. `scripts/ladder.mjs` turns them into **rungs**: the lowest version clearing each advisory, plus the newest patch on the line that clears them all. Each rung records what it clears. The **default rung** is that newest patch on the clear-all line. A nested package can also have a **parent rung**: a patch or minor version of the dependency that pulls it in whose own ranges move it onto a fix, preferred over a chain-scoped pin. It joins the parent's ladder as an ordinary rung, so it's classed, triaged and ticked like any other (`references/chain-fixes.md` → Parent rungs).
 - **Bump class**, per rung — its distance from the installed version: patch, minor or major (on 0.x a minor counts as major). Patch rungs apply themselves. Minor rungs apply when triage clears them. Major rungs are always **held** for a human. The cycle applies the **highest rung the rules allow on their own**; higher rungs go to the reviewer with what they'd still clear. An advisory still open at the end because its fix was too risky is a success, provided it's recorded and **carried**.
 - **Baseline**: what already passes before the cycle touches anything. A check that fails identically at baseline and after is **pre-existing**; one that flips from pass to fail is a **regression** this cycle caused. A regression is never shipped.
 
@@ -23,7 +23,7 @@ From `$ARGUMENTS`:
 |---|---|---|---|
 | *(empty)* — **interactive** | you, at the terminal | Steps 1–16 | `maintenance-reports/`, a local branch and commit |
 | `unattended` | nobody (scheduled CI) | Steps 1, 3–15 | `$DEP_MAINTENANCE_OUT` |
-| `apply-ticked` | nobody (the PR's *Done choosing* box, or an `@claude apply ticked` comment) | Steps 1, 4, 10–15 on the ticked rungs; Before counts come from the previous PR body | `$DEP_MAINTENANCE_OUT` |
+| `apply-ticked` | nobody (an `@claude apply ticked` comment on the PR) | Steps 1, 4, 10–15 on the ticked rungs; Before counts come from the previous PR body | `$DEP_MAINTENANCE_OUT` |
 
 Unattended and apply-ticked run headless:
 
@@ -112,7 +112,7 @@ node "$SKILL_DIR/scripts/ladder.mjs" "$OUT/findings-Bare.json" > "$OUT/ladders.j
 jq -r '.[] | [.root, .package, .installed, .tree, ([.rungs[] | .version + ":" + .class] | join(" ")), (.carried | length)] | @tsv' "$OUT/ladders.json"
 ```
 
-`ladders.json` has one entry per package and installed version, with `rungs` (version, class, what it clears), `default`, `chains`, `direct`, `tree` and `carried` (advisories with no fix published); the `jq` line is the one-row-per-package view to route from. Route each package by its rungs:
+Run it from the project root: parent rungs read the bare tree in `node_modules`. `ladders.json` has one entry per package and installed version, with `rungs` (version, class, what it clears, and `fixes_nested` on a parent rung), `default`, `chains`, `direct`, `tree`, `carried` (advisories with no fix published) and `parent_rungs` on a nested entry; the `jq` line is the one-row-per-package view to route from. Route each package by its rungs:
 
 - **Has a patch rung** → Step 8 applies the highest one.
 - **Has a minor or major rung** → Step 9.
@@ -124,7 +124,7 @@ A finding that came back after its pin was emptied: when its old pin sat above t
 
 ## Step 8 — Apply patch rungs
 
-One `dep-applier` op `apply` with, per package, its **highest patch rung** (`kind` direct or nested, with its chains). It loops install → audit → chain-scoped pin until each package stops appearing for the advisories that rung clears.
+Per package, its **highest patch rung** (`kind` direct or nested, with its chains), in two `dep-applier` op `apply` orders: first every direct row, parent rungs included; then the nested rows whose package `audit_prod` still flags — a nested package a parent rung cleared takes no pin. Each order loops install → audit → chain-scoped pin until each package stops appearing for the advisories its rung clears.
 
 A pin from the snapshot that no finding brought back stays out: it's **retired**, with why.
 
@@ -153,7 +153,7 @@ Per package, the rung to install:
 - *Interactive:* write the gate sheet to `$OUT/${STAMP}-gate-sheet.html`, starting from `references/ledger.html` (structure: `references/ledger-design.md`) and hand over the path. Then ask with `AskUserQuestion`, one question per package, its rungs as options (≤4: the unattended pick, the default rung, the lowest rung clearing every high/critical, and the top rung), each labelled with what it clears and its class. Confirm once more before skipping an urgent package or declining a rung whose pin already exists.
 - *apply-ticked:* exactly `ticks.json` → `apply`. A rung below the applied one is installed as ticked too; the advisories it no longer clears move to **Carried** marked "backed off by you". A package in `conflicts` is left as it is.
 
-Apply them with one `dep-applier` op `apply`. Then read the manifest diff yourself for anything you didn't order — the receipt's `stowaways_reverted` should already explain any.
+Apply them as in Step 8: direct rows first, then only the nested rows still flagged. Then read the manifest diff yourself for anything you didn't order — the receipt's `stowaways_reverted` should already explain any.
 
 **Done when:** every approved rung is installed at exactly its version and nothing unapproved moved.
 

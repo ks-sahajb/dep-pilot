@@ -2,7 +2,7 @@
 
 A Claude Code plugin (`dep-maintenance`) that runs a monthly dependency-security cycle on any npm, pnpm, yarn or bun repo and reports it as one pull request.
 
-What a cycle does: scans the base branch, bumps patch releases, re-derives overrides, builds a **version ladder** for every vulnerable package (one rung per fix version, each saying which advisories it clears), researches the risky rungs in parallel, applies the highest rung that's safe, proves the app still builds and serves against a baseline, reverts any regression, and writes a PR whose first line is the verdict. Major rungs are always held for a human. The full step list is in [`skills/run/SKILL.md`](skills/run/SKILL.md).
+What a cycle does: scans the base branch, bumps patch releases, re-derives overrides, builds a **version ladder** for every vulnerable package (one rung per fix version, each saying which advisories it clears), offers an upgrade of the parent package wherever one fixes a nested package without an override, researches the risky rungs in parallel, applies the highest rung that's safe, proves the app still builds and serves against a baseline, reverts any regression, and writes a PR whose first line is the verdict. Major rungs are always held for a human. The full step list is in [`skills/run/SKILL.md`](skills/run/SKILL.md).
 
 ## Layout
 
@@ -23,7 +23,7 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 
 By hand:
 
-1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.5.0` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
+1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.6.0` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
 2. **Claude auth — one of:**
    - `ANTHROPIC_API_KEY` — **for org and shared repos.** Billed per use from the org's Console account, no 5-hour window, and no dependency on one person's subscription.
    - `CLAUDE_CODE_OAUTH_TOKEN` — from `claude setup-token`, for personal repos. Runs share that person's subscription usage window and stop when the token expires (one year) or the plan changes.
@@ -40,8 +40,9 @@ Put the token expiry dates in a calendar: an expired PAT stops publishing, an ex
 ## Using the PR
 
 - The PR opens with one line and one highlighted box saying whether anything needs you, then *What changed* and a before → after security table. Everything else is folded.
-- **Your choice** lists each package that has more than one fixing version: one checkbox per version, saying how many issues it fixes and whether it was checked safe (✅) or needs a person (⚠️); the applied one is ticked. **Tick one version per package, then tick _Done choosing — apply my picks_.** That box re-runs the cycle on your picks, and the bot replies saying who asked. Commenting `@claude apply ticked` does the same. Only people with write access can tick.
-- Picking a lower version backs off; what it leaves open moves to *Not fixed yet*. Two ticks on one package: that package is left alone and the PR says so. If an apply run fails, untick and re-tick *Done choosing* to retry.
+- **Your choice** lists each package that has more than one fixing version: one checkbox per version, saying how many issues it fixes and whether it was checked safe (✅) or needs a person (⚠️); the applied one is ticked. **Tick one version per package, then comment `@claude apply ticked`.** That comment re-runs the cycle on your picks, and the bot replies saying who asked. Only people with write access can tick.
+- A package pulled in by another one can also be fixed by upgrading that parent: its row says *upgrading X to `v` fixes it (its row)*, and the parent's row says *fixes … with no override*. Prefer the parent upgrade; the override versions stay as the fallback.
+- Picking a lower version backs off; what it leaves open moves to *Not fixed yet*. Two ticks on one package: that package is left alone and the PR says so. If an apply run fails, comment again to retry. Ticking alone starts nothing, so it leaves no runs in the Actions history.
 - The ticks are read from hidden `<!-- pick … -->` markers, so the visible wording can change without breaking anything.
 - Next month's run updates the same PR if it's still open: it re-runs from the base branch and carries ticked rungs as approvals.
 - A run that can't finish opens a draft PR (or comments on the open one) whose first line starts with ⛔.

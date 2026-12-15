@@ -27,7 +27,8 @@ Your context fills with every tool result and is re-read on every turn, so read 
 1. **What shipped between — read once.** Every release from installed (exclusive) to the **top rung** (inclusive), in one pass: the GitHub releases page or `CHANGELOG.md` for the repo in `npm view <pkg> repository.url`, and `npm view <pkg> time` for dates. Lead with deliberate semantics changes — a parser that starts honouring backslashes, a default that flips, a removed or renamed export — over the security fix itself. Tag every notable change with the version it lands in — that tag is what lets each rung carry only the changes at or below it. A range with no published notes: say so; it is a reason for a probe, never a reason for "no changes".
 2. **Reachability.** Is the package direct, or only under dev tooling? Grep the source for imports of it and for every symbol the changelog removes, renames or changes. Count importing files as `blast_radius`. For a nested package, find what the parent uses it for.
 3. **Codemods.** For a major, look for an official codemod or migration guide, and name it.
-4. **Lockstep families.** react/react-dom, @types/* with their runtime, a framework and its plugins: name any package that must move with this one.
+4. **Parent rungs.** A rung with `fixes_nested` is a parent rung: it also moves those packages. Read their releases in the same pass, from the installed version to the one the parent rung pulls in, and let a reachable change there decide the rung's verdict like one in the parent's own notes.
+5. **Lockstep families.** react/react-dom, @types/* with their runtime, a framework and its plugins: name any package that must move with this one.
 
 ## Verdict per rung
 

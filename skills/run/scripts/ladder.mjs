@@ -3,7 +3,9 @@
 //   node ladder.mjs <findings.json> > ladders.json
 // findings.json: the scanner's "findings" array (or its whole return object).
 // Versions come from `npm view <pkg> versions --json` (the public registry, whatever the package manager).
-import { readFileSync } from 'node:fs';
+// Run from the project root after an install: parent rungs read what `<root>/node_modules` holds.
+import * as fs from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 const parse = v => {
@@ -37,7 +39,69 @@ export const clears = (v, fixes) => {
 
 const sevRank = { critical: 4, high: 3, moderate: 2, medium: 2, low: 1 };
 
-export function buildLadders(findings, versionsOf) {
+// The version a package manager settles `range` on: an installed version the range still allows (the
+// lockfile keeps it), else the newest the registry has. null when nothing matches.
+const settle = (reg, root, pkg, range) => {
+  const allowed = reg.satisfying(pkg, range).filter(v => parse(v) && !parse(v).pre).sort(cmp);
+  const have = reg.installedVersions(root, pkg);
+  return allowed.filter(v => have.includes(v)).at(-1) ?? allowed.at(-1) ?? null;
+};
+
+// What `chain` (parent>…>package) settles the package on when its parent is at `version`: a version,
+// `null` once a new version of some link no longer depends on the next (the package dropped out), or
+// `undefined` when the chain can't be shown to move: a link keeps an installed version (and with it the
+// lockfile's pins below), a lookup fails, a range is an alias, git or workspace spec, or a peer is one the
+// project declares itself.
+const resolveChain = (reg, root, chain, version) => {
+  const links = chain.split('>');
+  let v = version;
+  for (let i = 0; i + 1 < links.length; i++) {
+    const m = reg.depsOf(links[i], v), next = links[i + 1];
+    if (!m) return undefined;
+    const range = m.deps[next] ?? m.peers[next];
+    if (range === undefined) return null;
+    if (m.deps[next] === undefined && reg.declares(root, next)) return undefined;
+    if (!/^[\s\d.x*^~<>=|-]+$/.test(range)) return undefined;
+    v = settle(reg, root, next, range);
+    if (!v) return undefined;
+    if (i + 2 < links.length && reg.installedVersions(root, next).includes(v)) return undefined;
+  }
+  return v;
+};
+
+// Parent rungs: for a nested entry, the newest patch on the lowest line of each parent's current major
+// whose own dependency ranges move every chain through that parent onto a version clearing every fixable
+// advisory (references/chain-fixes.md → Parent rungs).
+// ponytail: checks the newest patch per minor line; misses a fix that lands mid-line.
+const parentRungs = (entry, fixable, reg) => {
+  const byParent = new Map();
+  for (const c of entry.chains) {
+    const chain = c.replace(/^\.>/, '');
+    const [parent] = chain.split('>');
+    if (parent === entry.package) continue;
+    byParent.set(parent, [...(byParent.get(parent) || []), chain]);
+  }
+  const found = [];
+  for (const [parent, chains] of byParent) {
+    const installed = reg.installedOf(entry.root, parent);
+    if (!parse(installed) || parse(installed).pre) continue;
+    const lines = new Map();
+    for (const v of reg.versionsOf(parent)) {
+      const p = parse(v);
+      if (!p || p.pre || cmp(v, installed) <= 0 || bumpClass(installed, v) === 'major') continue;
+      if (!lines.has(p.minor) || cmp(v, lines.get(p.minor)) > 0) lines.set(p.minor, v);
+    }
+    const fixedAt = v => chains.every(ch => {
+      const r = resolveChain(reg, entry.root, ch, v);
+      return r === null || (r !== undefined && fixable.every(a => clears(r, a.fixes)));
+    });
+    const version = [...lines.values()].sort(cmp).find(fixedAt);
+    if (version) found.push({ parent, installed, version, fixedAt });
+  }
+  return found;
+};
+
+export function buildLadders(findings, versionsOf, reg = null) {
   const groups = new Map();
   for (const f of findings) {
     if (!parse(f.installed)) continue;
@@ -57,7 +121,7 @@ export function buildLadders(findings, versionsOf) {
     groups.set(key, g);
   }
 
-  const out = [];
+  const out = [], pending = [], fixableOf = new Map();
   for (const g of groups.values()) {
     const advisories = [...g.advisories.values()];
     const fixable = advisories.filter(a => a.fixes.some(f => cmp(f, g.installed) > 0));
@@ -89,6 +153,34 @@ export function buildLadders(findings, versionsOf) {
       };
     });
     out.push({ ...base, rungs, default: newestPatch, ladder: rungs.length >= 2 });
+    fixableOf.set(out.at(-1), fixable);
+    if (reg && !g.direct) pending.push([out.at(-1), fixable]);
+  }
+
+  // Each parent rung lands on the parent's own entry (made if missing) as an ordinary direct rung,
+  // so ticks, triage and the applier treat it like any other version. Every rung of that entry is
+  // checked against the nested package, so a higher one says whether it fixes it too.
+  for (const [entry, fixable] of pending) {
+    for (const { parent, installed, version, fixedAt } of parentRungs(entry, fixable, { ...reg, versionsOf })) {
+      let p = out.find(e => e.root === entry.root && e.package === parent && e.installed === installed);
+      if (!p) {
+        p = { root: entry.root, package: parent, installed, direct: true, tree: entry.tree, chains: [], carried: [], rungs: [], default: null, ladder: false };
+        out.splice(out.indexOf(entry), 0, p);
+      }
+      if (!p.rungs.some(r => r.version === version)) {
+        const own = (fixableOf.get(p) || []).filter(a => clears(version, a.fixes));
+        p.rungs.push({ version, class: bumpClass(installed, version), clears: own.map(a => ({ id: a.id, severity: a.severity })),
+          clears_all: own.length === (fixableOf.get(p) || []).length, newest_patch: !fixableOf.has(p) });
+        p.rungs.sort((a, b) => cmp(a.version, b.version));
+        p.ladder = p.rungs.length >= 2;
+      }
+      for (const r of p.rungs) {
+        if (!fixedAt(r.version)) continue;
+        r.clears.push(...fixable.map(a => ({ id: a.id, severity: a.severity, via: entry.package })));
+        r.fixes_nested = [...new Set([...(r.fixes_nested || []), entry.package])];
+      }
+      (entry.parent_rungs ||= []).push({ parent, version });
+    }
   }
   return out;
 }
@@ -104,5 +196,36 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
     return cache.get(pkg);
   };
-  process.stdout.write(JSON.stringify(buildLadders(findings, versionsOf), null, 2) + '\n');
+  const view = (...args) => {
+    try { return JSON.parse(execFileSync('npm', ['view', ...args, '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) || 'null'); }
+    catch { return null; } // E404: no version matches
+  };
+  const memo = fn => { const m = new Map(); return (...a) => { const k = a.join('\0'); if (!m.has(k)) m.set(k, fn(...a)); return m.get(k); }; };
+  const reg = {
+    satisfying: memo((pkg, range) => [].concat(view(`${pkg}@${range}`, 'version') ?? [])),
+    depsOf: memo((pkg, v) => {
+      const m = view(`${pkg}@${v}`);
+      if (!m) return null; // a failed lookup is unknown, never "dropped"
+      // Required peers count: pnpm and npm 7+ install them when the project doesn't.
+      const peers = Object.fromEntries(Object.entries(m.peerDependencies || {}).filter(([k]) => !m.peerDependenciesMeta?.[k]?.optional));
+      return { deps: { ...m.optionalDependencies, ...m.dependencies }, peers };
+    }),
+    declares: (root, pkg) => {
+      try {
+        const m = JSON.parse(readFileSync(`${root}/package.json`, 'utf8'));
+        return [m.dependencies, m.devDependencies, m.optionalDependencies].some(d => d && pkg in d);
+      } catch { return false; }
+    },
+    // Every installed copy: pnpm names its store folders `name@version`, the others nest node_modules.
+    installedVersions: memo((root, pkg) => {
+      const store = `${root}/node_modules/.pnpm`, at = `${pkg.replace('/', '+')}@`;
+      if (existsSync(store)) return readdirSync(store).filter(d => d.startsWith(at)).map(d => d.slice(at.length).split(/[_(]/)[0]);
+      return [...new Set([`${root}/node_modules/${pkg}/package.json`, ...(fs.globSync?.(`${root}/node_modules/**/node_modules/${pkg}/package.json`) ?? [])] // ponytail: Node < 22 sees top-level copies only
+        .filter(f => existsSync(f)).map(f => JSON.parse(readFileSync(f, 'utf8')).version))];
+    }),
+    installedOf: (root, pkg) => {
+      try { return JSON.parse(readFileSync(`${root}/node_modules/${pkg}/package.json`, 'utf8')).version; } catch { return null; }
+    },
+  };
+  process.stdout.write(JSON.stringify(buildLadders(findings, versionsOf, reg), null, 2) + '\n');
 }
