@@ -57,21 +57,29 @@ const filled = fillRows('R\n{{rows:review}}\nA\n{{rows:applied}}', [l, m, c],
   e => ({ postcss: '8.5.18', x: '7.0.41' })[e.package],
   e => e.package === 'postcss' ? { '8.5.23': { verdict: 'needs-human', why: 'stricter source maps' } } : {});
 const [rev, app] = filled.split('\nA\n');
-assert.match(rev, /- \[x\] \*\*postcss\*\* → 8\.5\.18 — minor · clears 3\/4/);
-assert.match(rev, /→ 8\.5\.23 — .*triage: needs-human — stricter source maps/);
-assert.match(app, /- \[x\] \*\*x\*\* → 7\.0\.41 — patch/);
-assert.doesNotMatch(filled, /\*\*y\*\*/);
+assert.match(rev, /- \[x\] <!-- pick postcss@8\.5\.18 --> `8\.5\.18` — fixes 3 of 4 \(2 high\) · .* · \*\*applied now\*\*$/m);
+assert.match(rev, /pick postcss@8\.5\.23 --> `8\.5\.23` — fixes all 4 \(2 high\) · ⚠️ stricter source maps/);
+assert.match(rev, /pick postcss@8\.5\.35 --> `8\.5\.35` — fixes all 4 \(2 high\) · ⚠️ includes the `8\.5\.23` change · newest/);
+assert.match(rev, /pulled in by next · 4 known issues \(2 high\)/);
+assert.match(rev, /- \[ \] <!-- apply -->/);
+assert.match(app, /- \[x\] <!-- pick x@7\.0\.41 -->/);
+assert.doesNotMatch(filled, /pick y@/);
+const pick = (b, from, to) => b.replace(`- [x] <!-- pick ${from} -->`, `- [ ] <!-- pick ${from} -->`).replace(`- [ ] <!-- pick ${to} -->`, `- [x] <!-- pick ${to} -->`);
 const rt = readTicks(filled);
-assert.deepEqual([rt.apply, rt.conflicts], [[], []]);
-assert.deepEqual(readTicks(filled.replace('- [ ] **postcss** → 8.5.12', '- [x] **postcss** → 8.5.12').replace('- [x] **postcss** → 8.5.18', '- [ ] **postcss** → 8.5.18')).apply.map(a => a.to), ['8.5.12']);
+assert.deepEqual([rt.apply, rt.conflicts, rt.requested], [[], [], false]);
+const ticked = pick(filled, 'postcss@8.5.18', 'postcss@8.5.12').replace('- [ ] <!-- apply -->', '- [x] <!-- apply -->');
+const tt = readTicks(ticked);
+assert.deepEqual([tt.apply.map(a => a.to), tt.requested], [['8.5.12'], true]);
+// Scoped names split on the last @.
+assert.equal(readTicks('<!-- dm {"package":"@a/b","installed":"1.0.0","applied":null} -->\n- [x] <!-- pick @a/b@1.2.0 --> `1.2.0`').apply[0].to, '1.2.0');
 
-// settle: after `@claude apply ticked` moved postcss to 8.5.12, the body says so and has no orders left.
-const ticked = filled.replace('- [ ] **postcss** → 8.5.12', '- [x] **postcss** → 8.5.12').replace('- [x] **postcss** → 8.5.18', '- [ ] **postcss** → 8.5.18');
+// settle: after the apply moved postcss to 8.5.12, the body says so, the apply box is clear, no orders left.
 const settled = settleRows(ticked, mm => ({ 'postcss@8.4.31': '8.5.12' })[`${mm.package}@${mm.installed}`]);
 assert.match(settled, /"applied":"8\.5\.12"/);
-assert.match(settled, /- \[x\] \*\*postcss\*\* → 8\.5\.12 .* · applied$/m);
-assert.doesNotMatch(settled, /→ 8\.5\.18 .*applied$/m);
-assert.deepEqual(readTicks(settled).apply, []);
+assert.match(settled, /- \[x\] <!-- pick postcss@8\.5\.12 --> .* · \*\*applied now\*\*$/m);
+assert.doesNotMatch(settled, /8\.5\.18` .*applied now/);
+assert.match(settled, /- \[ \] <!-- apply -->/);
+assert.deepEqual([readTicks(settled).apply, readTicks(settled).requested], [[], false]);
 
 // --- guard: allowed dependency edits pass; source, scripts, Dockerfile RUN and foreign registries fail.
 const repo = mkdtempSync(join(tmpdir(), 'guard-'));

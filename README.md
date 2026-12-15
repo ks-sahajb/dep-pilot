@@ -12,13 +12,13 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 | `skills/run/references/` | Package-manager differences, overrides, profile template, report format, verification, ledger design and its HTML shell (`ledger.html`) |
 | `skills/run/scripts/` | Deterministic parts: `ladder.mjs` (findings → rungs), `ticks.mjs` (PR rows: write, settle, read ticks back), `guard.sh` (allowlist), `test.mjs` (self-checks) |
 | `agents/` | `dep-scanner` and `dep-applier` (Haiku), `dep-verifier` (Sonnet), `dep-triage` (Sonnet; Opus for prod high/critical) |
-| `.github/workflows/cycle.yml` | Reusable workflow — monthly run and `@claude apply ticked` |
+| `.github/workflows/cycle.yml` | Reusable workflow — monthly run, and applying the versions picked in the PR |
 | `.github/workflows/lint.yml` | actionlint, shellcheck and the script self-checks on every push |
 | `examples/dep-maintenance.yml` | The caller workflow a project copies |
 
 ## Add it to a project
 
-1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.2.0` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
+1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.3.0` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
 2. **Claude auth — one of:**
    - `ANTHROPIC_API_KEY` — **for org and shared repos.** Billed per use from the org's Console account, no 5-hour window, and no dependency on one person's subscription.
    - `CLAUDE_CODE_OAUTH_TOKEN` — from `claude setup-token`, for personal repos. Runs share that person's subscription usage window and stop when the token expires (one year) or the plan changes.
@@ -32,7 +32,10 @@ Put the token expiry dates in a calendar: an expired PAT stops publishing, an ex
 
 ## Using the PR
 
-- Every package with a choice is a **ladder**: one checkbox per rung, its applied rung ticked. **Tick one rung per package** and comment `@claude apply ticked`. Ticking a lower rung backs off; what it leaves open moves to Carried. Two ticks on one package: that package is left alone and the PR says so.
+- The PR opens with one line and one highlighted box saying whether anything needs you, then *What changed* and a before → after security table. Everything else is folded.
+- **Your choice** lists each package that has more than one fixing version: one checkbox per version, saying how many issues it fixes and whether it was checked safe (✅) or needs a person (⚠️); the applied one is ticked. **Tick one version per package, then tick _Done choosing — apply my picks_.** That box re-runs the cycle on your picks, and the bot replies saying who asked. Commenting `@claude apply ticked` does the same. Only people with write access can tick.
+- Picking a lower version backs off; what it leaves open moves to *Not fixed yet*. Two ticks on one package: that package is left alone and the PR says so. If an apply run fails, untick and re-tick *Done choosing* to retry.
+- The ticks are read from hidden `<!-- pick … -->` markers, so the visible wording can change without breaking anything.
 - Next month's run updates the same PR if it's still open: it re-runs from the base branch and carries ticked rungs as approvals.
 - A run that can't finish opens a draft PR (or comments on the open one) whose first line starts with ⛔.
 - Ledger, gate sheet, raw scan output and Claude's transcript (`claude-transcript.json`) are attached to the workflow run as artifacts. On a public repo anyone with read access can download them.

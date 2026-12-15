@@ -2,23 +2,32 @@
 
 ## PR body — `$OUT/pr-body.md`
 
-GitHub markdown. The workflow opens or updates the PR with it verbatim and makes the PR a draft when the first line starts with ⛔. Order:
+GitHub markdown, read by developers and non-developers alike. The workflow opens or updates the PR with it verbatim and makes it a draft when the first line starts with ⛔. Write for someone who has thirty seconds: plain words, short cells, details folded away.
+
+**Words.** Say *version*, not rung; *pulled in by next*, not chain; *checked*, not triage; *not fixed yet*, not carried; *security issue*, not advisory, except where the id itself is listed. Versions in backticks. No cell longer than about eight words; the reasoning belongs in the ledger.
+
+Order:
 
 1. **Verdict line** — the first line, exactly one of:
-   - `✅ Safe to merge — N fixes applied, E2E green, nothing needs review.`
-   - `⚠️ Merge-ready, review M items — N fixes applied, E2E green; M bumps held for a human.`
-   - `🚨 Urgent review — <package> (<sev>, reachable) held: <one-line reason>.`
+   - `✅ Ready to merge — N packages updated, M security issues fixed, nothing broke.`
+   - `⚠️ Ready to merge, K packages need your choice — N packages updated, M security issues fixed, nothing broke.`
+   - `🚨 Needs you now — <package> still has a <severity> issue the app can reach: <one plain reason>.`
    - `⛔ Not completed — Step <n> <name>: <reason>.`
-2. **Scoreboard** — table, before → after: prod audit by severity, dev audit, Trivy (lockfile, image), and the patch · minor · major triad applied.
-3. **Applied** — table: package, from → to, class, sev, advisories cleared, why it was safe (triage `reason`, or "patch"). Below it, `<details><summary>Applied — change version?</summary>`, a blank line, then the line `{{rows:applied}}` alone, then `</details>`.
-4. **Needs your review** — urgent first: the line `{{rows:review}}` alone (the script puts every package with a held rung there — see **Rows**). Under it, one line per package whose hold needs more than its rows say: the urgent reason, an install-failure code, a release-age date, the failing check of a reverted package. Held 0.x/prerelease patches go here as a short table. Close the section with: *Tick one rung per package, then comment `@claude apply ticked`.* Conflicts carried from the previous PR (two ticks on one package) get a ⚠️ line here naming the package.
-5. **Carried** — no fix published, with the advisory.
-6. **End-to-end** — checks, host smoke, container smoke, per-package probes: baseline vs after.
-7. **Retired pins**, **Toolchain** (what moved, and suggested Action SHA pins), **Not dependency work** (Dockerfile running as root, missing HEALTHCHECK, an ignored config field, a broken script).
-8. `<details><summary>Slide paste block</summary>` with the paste block in a plain fence.
-9. Footer: "Ledger, gate sheet and raw output are attached to the workflow run as artifacts." Then, on its own line: `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+2. **Summary** — one GitHub alert, the only one in the body: `> [!TIP]` for ✅, `> [!IMPORTANT]` for ⚠️, `> [!CAUTION]` for 🚨. One or two sentences: what a reader needs to do (nothing / pick versions below / look at the urgent package), and anything that didn't change that they might expect to (e.g. "lint still fails on the same 9 source errors as before — not caused by this PR").
+3. `### What changed` — table `| Package | Version | Why |`: `` `from` → `to` `` (or `removed`), and *Why* as one emoji plus a few words — 🔴 critical security fix · 🟠 high security fix · 🟡 moderate security fix · 🔵 routine update · ✋ you picked this. Transitive packages say so in brackets after the name: `sharp (via next)`. Patch-only routine bumps beyond 8 rows go into `<details><summary>N routine patch updates</summary>` below the table.
+4. `### Security, before → after` — table with rows *App (production)* and *Dev tools only*, columns Critical · High · Moderate · Low, each cell `before → after`, the after count bold when it dropped. Then one line for Trivy if it disagrees with the audit, with why.
+5. `### Your choice` — the line `{{rows:review}}` alone; the script writes the instructions, the rows and the apply checkbox there. Under it, one plain line per package whose rows need more context: why it's urgent, why it couldn't be installed, the failing check of a package put back.
+6. Folded sections, each `<details><summary>…</summary>` with a count in the summary:
+   - **Change an applied version (N)** — the line `{{rows:applied}}` alone.
+   - **Not fixed yet (N)** — each issue with no fix, or whose fix was held, and the reason in one line.
+   - **Checks: build, lint, smoke test** — table `| Check | Before | After |` (✅ / ❌ / ➖) plus the per-package probes; failures marked *already failing before* or *caused by this PR*.
+   - **Other findings, not dependency work (N)** — Dockerfile as root, a broken script, a deprecated line.
+   - **Toolchain and housekeeping** — pins moved, pins removed and why, suggested Action SHA pins.
+   - **Slide text** — the paste block in a plain fence.
+   - **For developers** — how it works: ticks are read from hidden markers; ticking *Done choosing* (or commenting `@claude apply ticked`) re-runs the cycle on the picked versions; ledger, raw output and transcript are in the workflow run's artifacts; overrides now in effect.
+7. Footer, on its own line: `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 
-apply-ticked rewrites the same body, keeping its rows where they are: write `applied.json` for the packages it touched, run `node "$SKILL_DIR/scripts/ticks.mjs" --settle "$OUT/pr-body.md" "$OUT/applied.json"` to move each marker and tick to what the tree now holds, then edit the prose around them — the Applied table gains the packages whose ticked rung applied (a reverted one keeps its failure line), a rung below the old one moves the advisories it leaves open to **Carried** marked "backed off by you", and the scoreboard and verdict are recomputed.
+apply-ticked rewrites the same body, keeping its rows where they are: write `applied.json` for the packages it touched, run `node "$SKILL_DIR/scripts/ticks.mjs" --settle "$OUT/pr-body.md" "$OUT/applied.json"` to move each marker and tick to what the tree now holds and clear the *Done choosing* box, then edit the prose around them — *What changed* gains the packages whose picked version applied (✋), a lower pick moves the issues it leaves open to *Not fixed yet* marked "you picked a lower version", a package put back keeps its failure line, and the verdict, summary and security table are recomputed.
 
 ## Rows
 
@@ -28,7 +37,7 @@ You never type rows: they come from `ladders.json`, the triage files and what wa
 node "$SKILL_DIR/scripts/ticks.mjs" --fill "$OUT/pr-body.md" "$OUT/ladders.json" "$OUT/applied.json" "$OUT/triage"
 ```
 
-`applied.json` maps `"<package>@<installed>"` to the version the tree holds now, or `null` when nothing was applied — one entry per `ladders.json` entry with rungs. The script writes one group per package: a `<!-- dm {json} -->` marker, a header (installed, where it comes from, advisory count), then one checkbox per rung, lowest first, with class, what it clears, triage's verdict and why, and the applied rung ticked. A package with nothing applied, or a rung above the applied one, goes to `{{rows:review}}`; other ladders go to `{{rows:applied}}`. `ticks.mjs` reads exactly that shape back. To change a row, change its input and re-run on a body that still has the placeholders.
+`applied.json` maps `"<package>@<installed>"` to the version the tree holds now, or `null` when nothing was applied — one entry per `ladders.json` entry with rungs. The script writes one group per package: a `<!-- dm {json} -->` marker, a header (installed, where it comes from, advisory count), then one checkbox per rung, lowest first, with class, what it clears, triage's verdict and why, and the applied rung ticked. A package with nothing applied, or a version above the applied one, goes to `{{rows:review}}` with the instructions and the *Done choosing* checkbox; other ladders go to `{{rows:applied}}`. Each version line carries a hidden `<!-- pick pkg@version -->` marker, which is all the parser reads, so the visible text is free to be plain. `ticks.mjs` reads exactly that shape back. To change a row, change its input and re-run on a body that still has the placeholders.
 
 ## Paste block
 

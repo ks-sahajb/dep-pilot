@@ -1,6 +1,6 @@
 ---
 name: run
-description: Runs the monthly dependency-security cycle on an npm, pnpm, yarn or bun repo — scans, bumps each vulnerable package along a version ladder by bump class, triages risky bumps, verifies against a baseline, and reports one PR. Use when the scheduled dep-maintenance workflow fires, when a maintenance PR gets an `@claude apply ticked` comment, or when someone runs the cycle by hand.
+description: Runs the monthly dependency-security cycle on an npm, pnpm, yarn or bun repo — scans, bumps each vulnerable package along a version ladder by bump class, triages risky bumps, verifies against a baseline, and reports one PR. Use when the scheduled dep-maintenance workflow fires, when someone ticks *Done choosing* in a maintenance PR or comments `@claude apply ticked`, or when someone runs the cycle by hand.
 argument-hint: "[unattended | apply-ticked]"
 disable-model-invocation: true
 ---
@@ -23,7 +23,7 @@ From `$ARGUMENTS`:
 |---|---|---|---|
 | *(empty)* — **interactive** | you, at the terminal | Steps 1–16 | `maintenance-reports/`, a local branch and commit |
 | `unattended` | nobody (scheduled CI) | Steps 1, 3–15 | `$DEP_MAINTENANCE_OUT` |
-| `apply-ticked` | nobody (an `@claude apply ticked` comment) | Steps 1, 4, 10–15 on the ticked rungs; Before counts come from the previous PR body | `$DEP_MAINTENANCE_OUT` |
+| `apply-ticked` | nobody (the PR's *Done choosing* box, or an `@claude apply ticked` comment) | Steps 1, 4, 10–15 on the ticked rungs; Before counts come from the previous PR body | `$DEP_MAINTENANCE_OUT` |
 
 Unattended and apply-ticked run headless:
 

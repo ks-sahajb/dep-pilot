@@ -1,7 +1,7 @@
 # Copy to .github/workflows/dep-maintenance.yml in a project.
 # Secrets: ANTHROPIC_API_KEY (org repos) or CLAUDE_CODE_OAUTH_TOKEN (personal repos), DEP_MAINTENANCE_PR_TOKEN (required),
 # DEP_MAINTENANCE_ENV (optional, non-secret dotenv lines for build/start).
-# Pin `@v1.2.0` to a release tag of ks-sahajb/maintenance-skill: the tag pins the workflow, skill, agents and guard together.
+# Pin `@v1.3.0` to a release tag of ks-sahajb/maintenance-skill: the tag pins the workflow, skill, agents and guard together.
 name: Dependency maintenance
 
 on:
@@ -10,13 +10,16 @@ on:
   workflow_dispatch:
   issue_comment:
     types: [created]
+  # Ticking "Done choosing — apply my picks" in the PR description edits the body.
+  pull_request:
+    types: [edited]
 
 # Jobs opt in to exactly what they use.
 permissions: {}
 
 jobs:
   cycle:
-    if: github.event_name != 'issue_comment'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     # Cycle and apply-ticked share the branch, so they never run at once. Job-level, so unrelated
     # comments (skipped jobs) never join the queue. GitHub keeps one pending run per group: several
     # `@claude apply ticked` comments made while a run is going collapse into one.
@@ -26,7 +29,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: ks-sahajb/maintenance-skill/.github/workflows/cycle.yml@v1.2.0
+    uses: ks-sahajb/maintenance-skill/.github/workflows/cycle.yml@v1.3.0
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -34,11 +37,21 @@ jobs:
       DEP_MAINTENANCE_PR_TOKEN: ${{ secrets.DEP_MAINTENANCE_PR_TOKEN }}
 
   apply-ticked:
+    # Either the "Done choosing" box went from unticked to ticked in the maintenance PR's body (only
+    # people with write access can edit it; the bot's own rewrites leave it unticked, so they never
+    # match), or a writer commented `@claude apply ticked`.
     if: >-
-      github.event_name == 'issue_comment' &&
-      github.event.issue.pull_request &&
-      contains(github.event.comment.body, '@claude apply ticked') &&
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+      (github.event_name == 'pull_request' &&
+        github.event.pull_request.state == 'open' &&
+        github.event.pull_request.head.ref == 'deps/maintenance' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.changes.body &&
+        contains(github.event.pull_request.body, '- [x] <!-- apply -->') &&
+        !contains(github.event.changes.body.from, '- [x] <!-- apply -->')) ||
+      (github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        contains(github.event.comment.body, '@claude apply ticked') &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
     # Cycle and apply-ticked share the branch, so they never run at once. Job-level, so unrelated
     # comments (skipped jobs) never join the queue. GitHub keeps one pending run per group: several
     # `@claude apply ticked` comments made while a run is going collapse into one.
@@ -48,7 +61,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: ks-sahajb/maintenance-skill/.github/workflows/cycle.yml@v1.2.0
+    uses: ks-sahajb/maintenance-skill/.github/workflows/cycle.yml@v1.3.0
     with:
       mode: apply-ticked
     secrets:
