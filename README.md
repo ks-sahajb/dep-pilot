@@ -9,6 +9,7 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 | Path | What |
 |---|---|
 | `skills/run/SKILL.md` | The cycle (`/dep-maintenance:run`) |
+| `skills/setup/SKILL.md` | Setup in a new project (`/dep-maintenance:setup`) |
 | `skills/run/references/` | Package-manager differences, overrides, profile template, report format, verification, ledger design and its HTML shell (`ledger.html`) |
 | `skills/run/scripts/` | Deterministic parts: `ladder.mjs` (findings → rungs), `ticks.mjs` (PR rows: write, settle, read ticks back), `guard.sh` (allowlist), `test.mjs` (self-checks) |
 | `agents/` | `dep-scanner` and `dep-applier` (Haiku), `dep-verifier` (Sonnet), `dep-triage` (Sonnet; Opus for prod high/critical) |
@@ -18,7 +19,11 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 
 ## Add it to a project
 
-1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.4.2` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
+**Fastest:** install the plugin once (see *Local use*), then run `/dep-maintenance:setup` in the project. It checks that a clean checkout installs, builds and serves, writes the two files below, opens a setup PR, and lists only the secrets you still need. To move a project to a newer release, run it again.
+
+By hand:
+
+1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.5.0` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
 2. **Claude auth — one of:**
    - `ANTHROPIC_API_KEY` — **for org and shared repos.** Billed per use from the org's Console account, no 5-hour window, and no dependency on one person's subscription.
    - `CLAUDE_CODE_OAUTH_TOKEN` — from `claude setup-token`, for personal repos. Runs share that person's subscription usage window and stop when the token expires (one year) or the plan changes.
@@ -70,8 +75,9 @@ Push to `main`, wait for `lint` to pass, then tag: `git tag v1.x.y && git push o
 ## Local use
 
 ```bash
-claude plugin marketplace add ~/code/testing/maintenance-skill
+claude plugin marketplace add ks-sahajb/maintenance-skill
 claude plugin install dep-maintenance@maintenance-skill
+claude plugin marketplace update maintenance-skill   # after each release
 ```
 
 Then `/dep-maintenance:run` in a project: interactive, asks about each ladder, writes reports to `maintenance-reports/` and commits to a local `deps/maintenance-YYYY-MM` branch.
