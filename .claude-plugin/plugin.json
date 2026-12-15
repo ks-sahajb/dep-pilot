@@ -1,6 +1,6 @@
 {
   "name": "dep-maintenance",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Monthly dependency-security maintenance for npm, pnpm, yarn and bun repos — scan, bump by bump class, verify, open one PR.",
   "author": { "name": "ks-sahajb" },
   "repository": "https://github.com/ks-sahajb/maintenance-skill",

@@ -18,7 +18,7 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 
 ## Add it to a project
 
-1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.4.0` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
+1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.4.1` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
 2. **Claude auth — one of:**
    - `ANTHROPIC_API_KEY` — **for org and shared repos.** Billed per use from the org's Console account, no 5-hour window, and no dependency on one person's subscription.
    - `CLAUDE_CODE_OAUTH_TOKEN` — from `claude setup-token`, for personal repos. Runs share that person's subscription usage window and stop when the token expires (one year) or the plan changes.
@@ -56,7 +56,8 @@ Measured on the first AZUNA cycle (v1.0): $4.08, of which Opus triage was $2.86.
 
 ## Safety
 
-- **Two jobs.** The model runs in `run` with a read-only token, a credential-scrubbed shell (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`), and `git commit`/`git push`/`gh` denied. `publish` holds the write token and runs no model.
+- **Two jobs.** The model runs in `run` with a read-only token, and `git commit`/`git push`/`gh` denied. `publish` holds the write token and runs no model.
+- **The Claude credential is visible to the model's shell.** Claude Code's credential scrub (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`) also turns on its Bash sandbox on Linux, which makes `package.json`, lockfiles and `node_modules/.bin` read-only to every command, so the cycle can't run with it. Triage reads untrusted changelogs, so a prompt injection there could print `CLAUDE_CODE_OAUTH_TOKEN`/`ANTHROPIC_API_KEY`. Limit the damage: for an org, use an `ANTHROPIC_API_KEY` from a dedicated workspace with a spend limit; for a personal token, revoke it if a run ever looks odd. The shell's `GITHUB_TOKEN` is read-only either way.
 - **Allowlist guard** (`skills/run/scripts/guard.sh`), run in both jobs: every changed path must be a manifest, lockfile, overrides file, Node/package-manager pin, Dockerfile `FROM`/`ARG` line or the profile. Within those files it also rejects any `package.json` change outside the dependency maps, overrides and `packageManager` (so never `scripts`), package-manager config keys that run code or change the registry, and lockfile downloads from anywhere but the public npm registry. A repo that installs from a private registry fails that last check until its registry is added to the guard.
 - **Pinned everything.** Actions by commit SHA, the plugin by the caller's tag, Trivy and actionlint by version and checksum, `npm-check-updates` and Playwright by version.
 - **Limits.** `--max-turns` on the main thread (input `max_turns`, default 200), `maxTurns` on every agent, a job timeout (default 240 minutes), and a cap of 3 revert rounds.
