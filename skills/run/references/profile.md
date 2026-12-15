@@ -1,11 +1,11 @@
 # Profile
 
-Each project commits `.github/dep-maintenance.md` — the repo knowledge the cycle can't safely guess. Step 1 drafts it when missing; Step 15 appends to **Known traps**. Keep it short: a field the cycle can derive in one command doesn't belong here.
+Each project commits `.github/dep-pilot.md` — the repo knowledge the cycle can't safely guess. Step 1 drafts it when missing; Step 15 appends to **Known traps**. Keep it short: a field the cycle can derive in one command doesn't belong here.
 
 ## Template
 
 ```markdown
-# Dependency maintenance profile
+# dep-pilot profile
 
 ## Base branch
 main
@@ -29,7 +29,7 @@ main
 
 ## Services
 <!-- anything the build or start needs, and how CI reaches it -->
-- CMS API: env NEXT_PUBLIC_BASE_API_URL (CI: from DEP_MAINTENANCE_ENV secret)
+- CMS API: env NEXT_PUBLIC_BASE_API_URL (CI: from DEP_PILOT_ENV secret)
 
 ## Docker
 <!-- none, or: build context, run command, port, ready check -->

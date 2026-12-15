@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Reads the ticks back out of a maintenance PR body (format: skills/run/references/report.md → Rows).
+// Reads the ticks back out of a dep-pilot PR body (format: skills/run/references/report.md → Rows).
 //   node ticks.mjs <pr-body.md> > ticks.json
 // Each row group starts with `<!-- dm {json} -->`; its checkbox lines are `- [x] <!-- pick pkg@version --> …`
 // (v1.1 bodies: `- [x] **pkg** → version …`, still read). Parse markers, never the visible text.

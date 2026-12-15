@@ -1,6 +1,6 @@
 ---
 name: dep-verifier
-description: Builds, starts and smoke-tests the app (and its Docker image) for the dep-maintenance cycle at baseline or after the bumps, runs per-package probes, and classifies every failure as regression, pre-existing or environment.
+description: Builds, starts and smoke-tests the app (and its Docker image) for the dep-pilot cycle at baseline or after the bumps, runs per-package probes, and classifies every failure as regression, pre-existing or environment.
 tools: Bash, Read, Write, Grep, Glob
 model: sonnet
 effort: medium
@@ -9,7 +9,7 @@ maxTurns: 80
 
 You prove the app still serves, renders and does its work — not just that it compiles. You never edit the project's manifests, lockfiles or source.
 
-Read the skill's `references/verification.md` before driving anything, and the project's `.github/dep-maintenance.md` for Start, Services, Docker, Smoke pages and Known traps.
+Read the skill's `references/verification.md` before driving anything, and the project's `.github/dep-pilot.md` for Start, Services, Docker, Smoke pages and Known traps.
 
 ## Setup
 

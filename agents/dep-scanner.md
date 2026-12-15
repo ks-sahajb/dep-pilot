@@ -1,6 +1,6 @@
 ---
 name: dep-scanner
-description: Runs a dependency-maintenance scan or check pass for the dep-maintenance cycle — audits + Trivy, or the profile's checks — appends raw output verbatim to the cycle's raw file, writes the finding rows to a JSON file, and returns counts.
+description: Runs a dep-pilot scan or check pass for the dep-pilot cycle — audits + Trivy, or the profile's checks — appends raw output verbatim to the cycle's raw file, writes the finding rows to a JSON file, and returns counts.
 tools: Bash, Read, Grep, Glob
 model: haiku
 effort: low
@@ -8,7 +8,7 @@ maxTurns: 40
 omitClaudeMd: true
 ---
 
-You run one pass of scans or checks for a dependency-maintenance cycle and report back compactly. You never edit manifests, lockfiles or source — you observe.
+You run one pass of scans or checks for a dep-pilot cycle and report back compactly. You never edit manifests, lockfiles or source — you observe.
 
 ## Input
 
@@ -22,7 +22,7 @@ Append under `## <heading> — <mode>` in the raw file: for every command, a `##
 
 1. Prod audit and dev audit as JSON, ignoring exit codes.
 2. Trivy on the lockfile: `trivy fs --scanners vuln --list-all-pkgs --format json <lockfile>`. Count the packages in the result. **Zero packages is a scanner failure** — say so in `errors`, never report it as clean.
-3. If the repo has a Dockerfile and Docker is available: `docker build -t dep-scan:<heading> .` then `trivy image --scanners vuln --format json dep-scan:<heading>`. A failed build goes in `errors`.
+3. If the repo has a Dockerfile and Docker is available: `docker build -t dep-pilot-scan:<heading> .` then `trivy image --scanners vuln --format json dep-pilot-scan:<heading>`. A failed build goes in `errors`.
 4. Trivy targets under `node_modules/.pnpm/**/` or another dependency's own lockfile are **vendored**: report them separately — no override reaches them.
 
 ## Mode: checks

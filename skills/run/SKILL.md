@@ -1,11 +1,11 @@
 ---
 name: run
-description: Runs the monthly dependency-security cycle on an npm, pnpm, yarn or bun repo — scans, bumps each vulnerable package along a version ladder by bump class, triages risky bumps, verifies against a baseline, and reports one PR. Use when the scheduled dep-maintenance workflow fires, when someone comments `@claude apply ticked` on a maintenance PR, or when someone runs the cycle by hand.
+description: Runs the monthly dependency-security cycle on an npm, pnpm, yarn or bun repo — scans, bumps each vulnerable package along a version ladder by bump class, triages risky bumps, verifies against a baseline, and reports one PR. Use when the scheduled dep-pilot workflow fires, when someone comments `@claude apply ticked` on a dep-pilot PR, or when someone runs the cycle by hand.
 argument-hint: "[unattended | apply-ticked]"
 disable-model-invocation: true
 ---
 
-# Dependency maintenance cycle
+# dep-pilot cycle
 
 Runs in the project root it's invoked from. `SKILL_DIR` is this skill's base directory; its `scripts/` and `references/` are used below.
 
@@ -21,9 +21,9 @@ From `$ARGUMENTS`:
 
 | Mode | Who's there | Runs | Writes to |
 |---|---|---|---|
-| *(empty)* — **interactive** | you, at the terminal | Steps 1–16 | `maintenance-reports/`, a local branch and commit |
-| `unattended` | nobody (scheduled CI) | Steps 1, 3–15 | `$DEP_MAINTENANCE_OUT` |
-| `apply-ticked` | nobody (an `@claude apply ticked` comment on the PR) | Steps 1, 4, 10–15 on the ticked rungs; Before counts come from the previous PR body | `$DEP_MAINTENANCE_OUT` |
+| *(empty)* — **interactive** | you, at the terminal | Steps 1–16 | `dep-pilot-reports/`, a local branch and commit |
+| `unattended` | nobody (scheduled CI) | Steps 1, 3–15 | `$DEP_PILOT_OUT` |
+| `apply-ticked` | nobody (an `@claude apply ticked` comment on the PR) | Steps 1, 4, 10–15 on the ticked rungs; Before counts come from the previous PR body | `$DEP_PILOT_OUT` |
 
 Unattended and apply-ticked run headless:
 
@@ -34,7 +34,7 @@ Unattended and apply-ticked run headless:
 
 In every mode the cycle edits only manifests, lockfiles, the overrides block, toolchain pins (`packageManager`, `.nvmrc`, a Dockerfile's Node base image) and the profile. A fix that needs a source edit is a held rung.
 
-`OUT` = `$DEP_MAINTENANCE_OUT` if set, else `maintenance-reports/`. `STAMP` = `$DEP_MAINTENANCE_STAMP` if set, else `$(date -u +%Y-%m)`. Every raw scan and check lands in `$OUT/${STAMP}-raw-output.md`, appended section by section by the agents.
+`OUT` = `$DEP_PILOT_OUT` if set, else `dep-pilot-reports/`. `STAMP` = `$DEP_PILOT_STAMP` if set, else `$(date -u +%Y-%m)`. Every raw scan and check lands in `$OUT/${STAMP}-raw-output.md`, appended section by section by the agents.
 
 ## Who does what
 
@@ -42,10 +42,10 @@ Noisy work runs in subagents so its output never floods this context. Arithmetic
 
 | Who | Job | Steps |
 |---|---|---|
-| `dep-maintenance:dep-scanner` (Haiku) | Run audits + Trivy or the profile's checks, append verbatim to the raw file, write finding rows to `$OUT/findings-<heading>.json`, return counts | 3, 4, 7, 12, 14 |
-| `dep-maintenance:dep-triage` (Sonnet; Opus per Step 9) | Read one package's changelog across its ladder, write the research to `$OUT/triage/[<root>__]<package>.json`, return per-rung verdicts | 9 — one per package, all in one message |
-| `dep-maintenance:dep-verifier` (Sonnet) | Build, start, smoke-test the app (and its Docker image), run per-package probes | 4, 12 |
-| `dep-maintenance:dep-applier` (Haiku) | Carry out one change order — edit, install, audit → scoped-pin loop, lockfile check, release-age exclusion — and return a receipt | 5, 6, 7, 8, 10, 11, 13 |
+| `dep-pilot:dep-scanner` (Haiku) | Run audits + Trivy or the profile's checks, append verbatim to the raw file, write finding rows to `$OUT/findings-<heading>.json`, return counts | 3, 4, 7, 12, 14 |
+| `dep-pilot:dep-triage` (Sonnet; Opus per Step 9) | Read one package's changelog across its ladder, write the research to `$OUT/triage/[<root>__]<package>.json`, return per-rung verdicts | 9 — one per package, all in one message |
+| `dep-pilot:dep-verifier` (Sonnet) | Build, start, smoke-test the app (and its Docker image), run per-package probes | 4, 12 |
+| `dep-pilot:dep-applier` (Haiku) | Carry out one change order — edit, install, audit → scoped-pin loop, lockfile check, release-age exclusion — and return a receipt | 5, 6, 7, 8, 10, 11, 13 |
 | `scripts/ladder.mjs` | Findings → rungs, classes, what each clears, default rung | 7 |
 | `scripts/ticks.mjs` | PR body → ticked rungs and conflicts; writes the rows into the PR body (`--fill`, `--settle`) | 1, 10, 15 |
 
@@ -55,17 +55,17 @@ Every applier, scanner and triage order carries `$OUT` and `$OUT/pm.json` (Step 
 
 ## Step 1 — Read the project
 
-1. **Profile.** Read `.github/dep-maintenance.md`. Missing → draft it from `references/profile.md` by reading `package.json` scripts, the Dockerfile, `.nvmrc`, CI files and `.env.example`; mark every guessed field `(guessed)`. Interactive: show it and ask for corrections. *Unattended:* keep the draft — it ships in the PR for review.
+1. **Profile.** Read `.github/dep-pilot.md`. Missing → draft it from `references/profile.md` by reading `package.json` scripts, the Dockerfile, `.nvmrc`, CI files and `.env.example`; mark every guessed field `(guessed)`. Interactive: show it and ask for corrections. *Unattended:* keep the draft — it ships in the PR for review.
 2. **Package manager.** Detect it and its version per `references/package-managers.md`, install exactly the version `packageManager` declares, and run each audit command's `--help` once so the flags you use exist in this version.
 3. **Commands.** Write `$OUT/pm.json` with the exact strings for this repo, taken from `references/package-managers.md` and checked against `--help`: `{"pm", "version", "install", "frozen_install", "audit_prod", "audit_dev", "why", "lockfile", "override_file", "override_form", "ncu_workspaces": true|false, "release_age_exclude", "roots"}`. `roots` is the profile's **Packages** list (default `["."]`): separate package folders in one repo, each with its own `package.json` and lockfile — not workspaces of one install. Every command runs once per root, from inside it (`cd <root> && …`); `lockfile` and `override_file` are paths relative to the root. All roots must share one package manager — a mix is a ⛔ in Step 1. `override_form` is one worked example for this manager, e.g. npm `{"next": {"postcss": "8.5.23"}}`.
 4. **Node.** Read `engines.node` from every root. The running Node must satisfy `engines.node` and `.nvmrc`. Interactive: name the version to switch to and stop. *Unattended:* ⛔ verdict and stop.
-5. **Previous PR.** If `$DEP_MAINTENANCE_PR_BODY` points at a file, it's the open maintenance PR's body. Run `node $SKILL_DIR/scripts/ticks.mjs "$DEP_MAINTENANCE_PR_BODY" > $OUT/ticks.json`: its `apply` rows are approvals still owed, its `conflicts` get a ⚠️ line in this cycle's report. Work from `ticks.json`; open the body itself only in Step 15 of apply-ticked. apply-ticked mode works from exactly this file.
+5. **Previous PR.** If `$DEP_PILOT_PR_BODY` points at a file, it's the open dep-pilot PR's body. Run `node $SKILL_DIR/scripts/ticks.mjs "$DEP_PILOT_PR_BODY" > $OUT/ticks.json`: its `apply` rows are approvals still owed, its `conflicts` get a ⚠️ line in this cycle's report. Work from `ticks.json`; open the body itself only in Step 15 of apply-ticked. apply-ticked mode works from exactly this file.
 
 **Done when:** profile, `pm.json` and Node are settled, and any previous PR body is parsed into `ticks.json`.
 
 ## Step 2 — Branch (interactive only)
 
-`git fetch origin`, then from the profile's base branch create `deps/maintenance-${STAMP}`. A dirty tree or unpushed commits on the base: ask how to proceed.
+`git fetch origin`, then from the profile's base branch create `dep-pilot/updates-${STAMP}`. A dirty tree or unpushed commits on the base: ask how to proceed.
 
 **Done when:** you're on a fresh branch from an up-to-date base with a clean tree.
 
@@ -195,7 +195,7 @@ Still failing after round 3: revert everything this cycle moved and run Step 12 
 Write, per `references/report.md`:
 
 - `$OUT/applied.json` — `"<package>@<installed>"` (prefixed `<root>/` for a root other than `.`, e.g. `"client/next@15.2.0"`) → the version the tree holds now, or `null`, for every `ladders.json` entry with rungs (apply-ticked: the packages it touched).
-- `$OUT/pr-body.md` — the PR description: verdict line first, and the placeholders `{{rows:review}}` / `{{rows:applied}}` where the rows go. Then fill them: `node "$SKILL_DIR/scripts/ticks.mjs" --fill "$OUT/pr-body.md" "$OUT/ladders.json" "$OUT/applied.json" "$OUT/triage" "$OUT/held.json"`. apply-ticked instead copies `$DEP_MAINTENANCE_PR_BODY` to `$OUT/pr-body.md`, runs `--settle "$OUT/pr-body.md" "$OUT/applied.json"`, then edits the prose around the rows.
+- `$OUT/pr-body.md` — the PR description: verdict line first, and the placeholders `{{rows:review}}` / `{{rows:applied}}` where the rows go. Then fill them: `node "$SKILL_DIR/scripts/ticks.mjs" --fill "$OUT/pr-body.md" "$OUT/ladders.json" "$OUT/applied.json" "$OUT/triage" "$OUT/held.json"`. apply-ticked instead copies `$DEP_PILOT_PR_BODY` to `$OUT/pr-body.md`, runs `--settle "$OUT/pr-body.md" "$OUT/applied.json"`, then edits the prose around the rows.
 - `$OUT/${STAMP}-ledger.html` — `cp references/ledger.html`, then write only its `<main>` per `references/ledger-design.md`. Pull each package's `shipped` and `reason` from its triage file with `jq`.
 - The slide paste block, inside the PR body.
 
@@ -205,6 +205,6 @@ Then update the profile's **Known traps** with anything this cycle learned the h
 
 ## Step 16 — Commit (interactive only)
 
-Stage only the paths the cycle may edit (see Mode), commit as `chore(deps): maintenance ${STAMP}`, and hand over the PR body path. Pushing and opening the PR are the user's call.
+Stage only the paths the cycle may edit (see Mode), commit as `chore(deps): dep-pilot ${STAMP}`, and hand over the PR body path. Pushing and opening the PR are the user's call.
 
 **Done when:** one commit holds the cycle and the tree is clean.
