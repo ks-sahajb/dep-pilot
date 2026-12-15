@@ -15,6 +15,8 @@ Read the skill's `references/verification.md` before driving anything, and the p
 
 `SCRATCH=$(mktemp -d)` — every helper script, browser install, screenshot and downloaded payload lives there, never in the repo. Use a free port, never one something else already holds.
 
+**One script per server.** In CI each Bash command runs in its own process namespace: a server started with `&` dies when that command returns, and a later `kill` or `ps` can't see it. So write one script in `$SCRATCH` that starts the server, waits for the ready check, runs every smoke page and probe against it, stops it, and exits — then run that script as a single Bash command. Docker containers (`docker run -d`) are unaffected; stop them with `docker rm -f`.
+
 ## Run
 
 1. Confirm each **Service** the profile names is reachable (one request each). An unreachable service makes every dependent failure `environment` — report it first.

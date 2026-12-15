@@ -146,6 +146,20 @@ jobs:
             echo "$key=$val" >> "$GITHUB_ENV"
           done
 
+      # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB runs every Bash command in a bubblewrap sandbox, which needs
+      # bubblewrap and socat, and Ubuntu 24.04+ must allow unprivileged user namespaces for it. The action
+      # installs these only when allowed_non_write_users is set, so do it here — without them Bash can't start.
+      - name: Install sandbox dependencies
+        run: |
+          for i in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends bubblewrap socat && break
+            echo "apt-get attempt $i failed, retrying..."; sleep 5
+          done
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          bwrap --ro-bind / / --unshare-pid true && echo "bubblewrap works"
+
       - name: Run the cycle
         uses: anthropics/claude-code-action@acfe7992852970efb4fee683d63d628e3e52df67 # v1.0.285
         env:
@@ -173,6 +187,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cp "$RUNNER_TEMP/claude-execution-output.json" "$OUT/claude-transcript.json" 2>/dev/null || true
+          # Without a shell the model can't read DEP_MAINTENANCE_OUT and falls back to the interactive
+          # default, maintenance-reports/ in the project. Those are reports, not changes: move them out.
+          if [ -d maintenance-reports ]; then
+            cp -n maintenance-reports/* "$OUT"/ 2>/dev/null || true
+            rm -rf maintenance-reports
+          fi
           # No report means Claude stopped early; surface its own last words (usage limit, turn cap, auth).
           if [ ! -s "$OUT/pr-body.md" ] && [ -s "$OUT/claude-transcript.json" ]; then
             why=$(jq -r '[.[] | select(.type=="result")] | last | (.result // .subtype) // empty' "$OUT/claude-transcript.json" | head -c 500)

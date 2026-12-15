@@ -18,7 +18,7 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 
 ## Add it to a project
 
-1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.3.0` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
+1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.3.1` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
 2. **Claude auth — one of:**
    - `ANTHROPIC_API_KEY` — **for org and shared repos.** Billed per use from the org's Console account, no 5-hour window, and no dependency on one person's subscription.
    - `CLAUDE_CODE_OAUTH_TOKEN` — from `claude setup-token`, for personal repos. Runs share that person's subscription usage window and stop when the token expires (one year) or the plan changes.
