@@ -19,7 +19,7 @@ Order:
 5. `### Your choice` — the line `{{rows:review}}` alone; the script writes the instructions, the rows and the line asking for the `@claude apply ticked` comment there. Under it, one plain line per package whose rows need more context: why it's urgent, why it couldn't be installed, the failing check of a package put back.
 6. Folded sections, each `<details><summary>…</summary>` with a count in the summary:
    - **Change an applied version (N)** — the line `{{rows:applied}}` alone.
-   - **Not fixed yet (N)** — each issue with no fix, or whose fix was held, and the reason in one line.
+   - **Not fixed yet (N)** — each issue with no fix, or whose fix was held, and the reason in one line. Held 0.x and prerelease patches are rows under *Your choice*, not lines here.
    - **Checks: build, lint, smoke test** — table `| Check | Before | After |` (✅ / ❌ / ➖) plus the per-package probes; failures marked *already failing before* or *caused by this PR*.
    - **Other findings, not dependency work (N)** — Dockerfile as root, a broken script, a deprecated line.
    - **Toolchain and housekeeping** — pins moved, pins removed and why, suggested Action SHA pins.
@@ -34,10 +34,10 @@ apply-ticked rewrites the same body, keeping its rows where they are: write `app
 You never type rows: they come from `ladders.json`, the triage files and what was applied, so they always parse. After writing `pr-body.md` with its two placeholders:
 
 ```bash
-node "$SKILL_DIR/scripts/ticks.mjs" --fill "$OUT/pr-body.md" "$OUT/ladders.json" "$OUT/applied.json" "$OUT/triage"
+node "$SKILL_DIR/scripts/ticks.mjs" --fill "$OUT/pr-body.md" "$OUT/ladders.json" "$OUT/applied.json" "$OUT/triage" "$OUT/held.json"
 ```
 
-`applied.json` maps `"<package>@<installed>"` (prefixed `<root>/` for a package folder other than `.`) to the version the tree holds now, or `null` when nothing was applied — one entry per `ladders.json` entry with rungs. The script writes one group per package: a `<!-- dm {json} -->` marker, a header (installed, where it comes from, advisory count), then one checkbox per rung, lowest first, with class, what it clears, triage's verdict and why, and the applied rung ticked. A package with nothing applied, or a version above the applied one, goes to `{{rows:review}}` with the instructions and the line asking for the `@claude apply ticked` comment; other ladders go to `{{rows:applied}}`. Each version line carries a hidden `<!-- pick pkg@version -->` marker, which is all the parser reads, so the visible text is free to be plain. A parent rung's row says which nested package it fixes with no override, and that package's header points at it. `ticks.mjs` reads exactly that shape back. To change a row, change its input and re-run on a body that still has the placeholders.
+`applied.json` maps `"<package>@<installed>"` (prefixed `<root>/` for a package folder other than `.`) to the version the tree holds now, or `null` when nothing was applied — one entry per `ladders.json` entry with rungs. The script writes one group per package: a `<!-- dm {json} -->` marker, a header (installed, where it comes from, advisory count), then one checkbox per rung, lowest first, with class, what it clears, triage's verdict and why, and the applied rung ticked. A package with nothing applied, or a version above the applied one, goes to `{{rows:review}}` with the instructions and the line asking for the `@claude apply ticked` comment; other ladders go to `{{rows:applied}}`. Each version line carries a hidden `<!-- pick pkg@version -->` marker, which is all the parser reads, so the visible text is free to be plain. A parent rung's row says which nested package it fixes with no override, and that package's header points at it. A held patch-pass row from `held.json` (0.x or prerelease) goes to `{{rows:review}}` too, labelled *routine update* with why it was held. `ticks.mjs` reads exactly that shape back. To change a row, change its input and re-run on a body that still has the placeholders.
 
 ## Paste block
 

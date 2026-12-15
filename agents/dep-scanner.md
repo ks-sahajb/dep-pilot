@@ -34,9 +34,16 @@ Run each profile check in order, with a timeout of 15 minutes each. Record pass/
 In mode `scans`, write the deduplicated finding rows as a JSON array to `$OUT/findings-<heading>.json` (shape below). The dispatcher builds the ladder straight from it, so the rows never pass through your reply.
 
 ```json
-[{"root": ".", "package": "", "installed": "", "fixed": [""], "severity": "", "advisories": ["GHSA-…"],
-  "chains": ["next>postcss"], "direct": false, "tree": "prod|dev", "source": "audit|trivy-fs|trivy-image|vendored"}]
+[{"root": ".", "package": "postcss", "installed": "8.4.31", "fixed": ["8.5.10"], "severity": "high",
+  "advisories": ["GHSA-7fh5-64p2-3v2j", "CVE-2023-44270"], "chains": ["next>postcss"], "direct": false,
+  "tree": "prod", "source": "audit"}]
 ```
+
+One row is one advisory on one installed version:
+- `installed` — a single version. Two installed copies are two rows.
+- `advisories` — every id of that one advisory: the audit's GHSA id with its `cves`, Trivy's `VulnerabilityID` with its `VendorIDs`. The ladder merges rows that share an id, so listing both is what stops one issue counting twice.
+- `tree` — `prod` when any chain reaches it from `dependencies`, else `dev`.
+- `source` — one of `audit`, `trivy-fs`, `trivy-image`, `vendored`.
 
 `root` is the folder the finding came from (`.` for a single-package repo); run Trivy once per root's lockfile. Deduplicate by root + package + advisory + chain across scanners, listing every source that reported it. `fixed` holds every fixed version any scanner names; an advisory with no fix has `"fixed": []`.
 

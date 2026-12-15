@@ -14,30 +14,38 @@ const parse = v => {
 };
 export const cmp = (a, b) => {
   const x = parse(a), y = parse(b);
-  return x.major - y.major || x.minor - y.minor || x.patch - y.patch;
+  // A prerelease sorts below its release: 1.0.0-rc.1 < 1.0.0.
+  return x.major - y.major || x.minor - y.minor || x.patch - y.patch
+    || !x.pre - !y.pre || x.pre.localeCompare(y.pre, undefined, { numeric: true });
 };
 
-// Bump class from installed to v. On 0.x a minor move breaks like a major does.
+// Bump class from installed to v. On 0.x a minor move breaks like a major does; on 0.0.x every move does.
 export const bumpClass = (installed, v) => {
   const i = parse(installed), t = parse(v);
   if (t.major !== i.major) return 'major';
   if (t.minor !== i.minor) return i.major === 0 ? 'major' : 'minor';
-  return 'patch';
+  return i.major === 0 && i.minor === 0 && t.patch !== i.patch ? 'major' : 'patch';
 };
 
-// Scanners list fixes as "8.5.10" or "7.0.40, 8.5.10" (one per maintained line).
-const fixesOf = f => [...new Set((f.fixed || []).flatMap(s => String(s).split(/[,\s|]+/)).filter(parse))];
+// The release line semver keeps compatible: the major, or major.minor on 0.x.
+const lineOf = p => p.major ? `${p.major}` : `0.${p.minor}`;
 
-// v clears an advisory if it is at or above a fix on its own major line, or above every listed fix.
-// ponytail: line-by-major heuristic; an advisory with separate fixes per minor line (rare) can read as cleared one line early.
+// Scanners list fixes as "8.5.10", "7.0.40, 8.5.10" (one per maintained line) or ">=8.5.10" (pnpm audit).
+export const fixesOf = f => [...new Set((f.fixed || [])
+  .flatMap(s => String(s).split(/\s*(?:,|\|\|)\s*/))
+  .map(s => s.trim().replace(/^(>=|>|\^|~|=|v)\s*/, '').split(/\s+/)[0])
+  .filter(parse))];
+
+// v clears an advisory if it is at or above a fix on its own release line, or above every listed fix.
 export const clears = (v, fixes) => {
   if (!fixes.length) return false;
-  const p = parse(v);
-  const sameLine = fixes.filter(f => parse(f).major === p.major);
+  const line = lineOf(parse(v));
+  const sameLine = fixes.filter(f => lineOf(parse(f)) === line);
   return sameLine.some(f => cmp(v, f) >= 0) || fixes.every(f => cmp(v, f) >= 0);
 };
 
 const sevRank = { critical: 4, high: 3, moderate: 2, medium: 2, low: 1 };
+const sevOf = s => String(s || '').toLowerCase();
 
 // The version a package manager settles `range` on: an installed version the range still allows (the
 // lockfile keeps it), else the newest the registry has. null when nothing matches.
@@ -103,21 +111,25 @@ const parentRungs = (entry, fixable, reg) => {
 
 export function buildLadders(findings, versionsOf, reg = null) {
   const groups = new Map();
-  for (const f of findings) {
-    if (!parse(f.installed)) continue;
+  // A row naming several installed versions ("3.3.11, 5.1.7") is one row per version.
+  const rows = findings.flatMap(f => String(f.installed ?? '').split(/\s*,\s*/).map(installed => ({ ...f, installed })));
+  for (const f of rows) {
+    if (!parse(f.installed)) { process.stderr.write(`ladder: skipped ${f.package} — installed "${f.installed}" is not a version\n`); continue; }
     // A repo with several package folders (profile `## Packages`) gets one ladder per folder.
     const root = f.root || '.';
     const key = `${root}:${f.package}@${f.installed}`;
-    const g = groups.get(key) || { root, package: f.package, installed: f.installed, direct: false, trees: new Set(), chains: new Set(), advisories: new Map() };
+    const g = groups.get(key) || { root, package: f.package, installed: f.installed, direct: false, trees: new Set(), chains: new Set(), advisories: new Map(), alias: new Map() };
     g.direct ||= !!f.direct;
-    if (f.tree) g.trees.add(f.tree);
+    String(f.tree || '').split('|').filter(Boolean).forEach(t => g.trees.add(t));
     (f.chains || []).forEach(c => g.chains.add(c));
-    for (const id of f.advisories || [f.package]) {
-      const a = g.advisories.get(id) || { id, severity: f.severity, fixes: [] };
-      if ((sevRank[f.severity] || 0) > (sevRank[a.severity] || 0)) a.severity = f.severity;
-      a.fixes = [...new Set([...a.fixes, ...fixesOf(f)])];
-      g.advisories.set(id, a);
-    }
+    // A row's ids are aliases of one advisory (its GHSA and CVE ids), so the audit's row and Trivy's merge.
+    const ids = f.advisories?.length ? f.advisories : [f.package];
+    const id = ids.map(i => g.alias.get(i)).find(Boolean) ?? ids[0];
+    ids.forEach(i => g.alias.set(i, id));
+    const a = g.advisories.get(id) || { id, severity: sevOf(f.severity), fixes: [] };
+    if ((sevRank[sevOf(f.severity)] || 0) > (sevRank[a.severity] || 0)) a.severity = sevOf(f.severity);
+    a.fixes = [...new Set([...a.fixes, ...fixesOf(f)])];
+    g.advisories.set(id, a);
     groups.set(key, g);
   }
 
@@ -170,8 +182,9 @@ export function buildLadders(findings, versionsOf, reg = null) {
       if (!p.rungs.some(r => r.version === version)) {
         const own = (fixableOf.get(p) || []).filter(a => clears(version, a.fixes));
         p.rungs.push({ version, class: bumpClass(installed, version), clears: own.map(a => ({ id: a.id, severity: a.severity })),
-          clears_all: own.length === (fixableOf.get(p) || []).length, newest_patch: !fixableOf.has(p) });
+          clears_all: own.length === (fixableOf.get(p) || []).length, newest_patch: false });
         p.rungs.sort((a, b) => cmp(a.version, b.version));
+        if (!fixableOf.has(p)) p.rungs.forEach((r, i) => { r.newest_patch = i === p.rungs.length - 1; });
         p.ladder = p.rungs.length >= 2;
       }
       for (const r of p.rungs) {
@@ -191,8 +204,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const cache = new Map();
   const versionsOf = pkg => {
     if (!cache.has(pkg)) {
-      const json = execFileSync('npm', ['view', pkg, 'versions', '--json'], { encoding: 'utf8' });
-      cache.set(pkg, [].concat(JSON.parse(json)));
+      // A private or unpublished package has no ladder; its advisories stay carried.
+      try { cache.set(pkg, [].concat(JSON.parse(execFileSync('npm', ['view', pkg, 'versions', '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })))); }
+      catch { process.stderr.write(`ladder: registry lookup failed for ${pkg}\n`); cache.set(pkg, []); }
     }
     return cache.get(pkg);
   };
