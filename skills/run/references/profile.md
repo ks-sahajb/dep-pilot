@@ -10,6 +10,11 @@ Each project commits `.github/dep-maintenance.md` — the repo knowledge the cyc
 ## Base branch
 main
 
+## Packages
+<!-- only for separate package folders in one repo (not workspaces); omit for a single package at the root -->
+- client
+- server
+
 ## Checks
 <!-- package.json script names, run in this order; baseline vs after compares each -->
 - typecheck: pnpm typecheck
@@ -45,6 +50,7 @@ none
 | Field | Source |
 |---|---|
 | Base branch | `git symbolic-ref refs/remotes/origin/HEAD` |
+| Packages | folders holding a `package.json` + lockfile pair, when the root has no `package.json` |
 | Checks | `package.json` scripts named like typecheck/tsc, lint, test, build — in that order |
 | Start | `start` script; port from the framework default or the script's flags |
 | Services | `.env.example` entries pointing at a host (`*_URL`, `*_HOST`, `localhost:` values) |

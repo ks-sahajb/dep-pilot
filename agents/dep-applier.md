@@ -13,7 +13,7 @@ You execute decisions; you never make them. The caller already decided which pac
 ## Input
 
 - **op**: one of `patch-dry-run`, `patch-apply`, `toolchain`, `empty-overrides`, `apply`, `revert`.
-- The path to `pm.json`: the exact commands for this repo — `install`, `frozen_install`, `audit_prod`, `why`, `lockfile`, `override_file`, `override_form` (a worked example of this manager's chain-scoped pin), `ncu_workspaces`, `release_age_exclude`. Run these strings as given; they were checked against this package manager's `--help`.
+- The path to `pm.json`: the exact commands for this repo — `install`, `frozen_install`, `audit_prod`, `why`, `lockfile`, `override_file`, `override_form` (a worked example of this manager's chain-scoped pin), `ncu_workspaces`, `release_age_exclude`, `roots`. Run these strings as given, from inside the row's root folder (`cd <root> && …`; `lockfile` and `override_file` are relative to it); they were checked against this package manager's `--help`.
 - The path to the skill's `references/` directory, for `chain-fixes.md` on `apply`, `revert` and `empty-overrides`. Read references only from there, once per order: a copy of a maintenance skill inside the project is out of date.
 - Op-specific fields below.
 
@@ -21,7 +21,7 @@ You may edit only: `package.json` files, the lockfile, the overrides block's fil
 
 ## Ops
 
-**`patch-dry-run`** — run `npx --yes npm-check-updates@23.1.1 --target patch --removeRange --packageManager <pm>` (add `--workspaces --root` when `ncu_workspaces` is true) without `-u`. Return every row, flagging `zero_major` (installed major is 0) and `prerelease` (a `-` in either version).
+**`patch-dry-run`** — in every root, run `npx --yes npm-check-updates@23.1.1 --target patch --removeRange --packageManager <pm>` (add `--workspaces --root` when `ncu_workspaces` is true) without `-u`. Return every row, flagging `zero_major` (installed major is 0) and `prerelease` (a `-` in either version).
 
 **`patch-apply`** — given `reject: [...]`, run the same command with `-u --reject <list>`, install, then check each bumped package in the lockfile. One that resolved above its target (a caret walked into a minor) gets its spec set to the exact target and is reinstalled; mark it `caret_trap`.
 
@@ -29,7 +29,7 @@ You may edit only: `package.json` files, the lockfile, the overrides block's fil
 
 **`empty-overrides`** — snapshot the overrides block verbatim, empty it, install. Return the snapshot.
 
-**`apply`** / **`revert`** — given rows `{package, target, kind: direct|nested, chains, workspace}`:
+**`apply`** / **`revert`** — given rows `{root, package, target, kind: direct|nested, chains, workspace}` — `root` is the package folder (`.` by default); each row's edits, installs and audits happen in that folder only:
 1. Direct: set the spec to the exact target in its own `package.json` (workspace member in its own directory). Nested: write a chain-scoped override per chain into `override_file`, shaped like `override_form`.
 2. Install after each row group.
 3. Re-run `audit_prod`. A package from your rows still flagged through a new chain — for an advisory its target clears — gets another chain-scoped pin at the same target. Repeat up to 6 rounds per package; five parents for one package is ordinary. After round 6, stop that row with status `install_failed` and the chains still flagged in `note`.
@@ -50,7 +50,7 @@ Only this JSON:
 ```json
 {
   "op": "apply",
-  "rows": [{"package": "", "from": "", "to": "", "resolved": "", "where": "direct|override|workspace:<name>",
+  "rows": [{"root": ".", "package": "", "from": "", "to": "", "resolved": "", "where": "direct|override|workspace:<name>",
             "status": "applied|caret_trap|release_age_excluded|release_age_blocked|install_failed|not_found",
             "pins": ["next>postcss"], "rounds": 1, "note": ""}],
   "dry_run": [],

@@ -18,7 +18,7 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 
 ## Add it to a project
 
-1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.3.1` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
+1. **Workflow.** Copy `examples/dep-maintenance.yml` to the project's `.github/workflows/`. Keep `@v1.4.0` (or the newest tag) — never `@main`. The tag pins the workflow, the skill, the agents and the allowlist guard together: `cycle.yml` checks this repo out at its own commit.
 2. **Claude auth — one of:**
    - `ANTHROPIC_API_KEY` — **for org and shared repos.** Billed per use from the org's Console account, no 5-hour window, and no dependency on one person's subscription.
    - `CLAUDE_CODE_OAUTH_TOKEN` — from `claude setup-token`, for personal repos. Runs share that person's subscription usage window and stop when the token expires (one year) or the plan changes.
@@ -26,6 +26,8 @@ What a cycle does: scans the base branch, bumps patch releases, re-derives overr
 4. **`DEP_MAINTENANCE_ENV`** — optional dotenv lines the build and start need, e.g. a staging CMS URL. Single-line values only. **Non-secret values only**: the build runs in the model's shell, so the model can read them.
 5. **Org settings** (org repos): if the org restricts actions, allow `ks-sahajb/maintenance-skill`, `anthropics/claude-code-action` and the `actions/*` ones.
 6. **Profile.** Commit `.github/dep-maintenance.md` (template: `skills/run/references/profile.md`), or let the first run draft it and correct its `(guessed)` fields in the PR.
+   - **Several package folders** (e.g. `client/` + `server/`, each with its own lockfile, no root `package.json`): list them under `## Packages`. One run covers every folder in one PR; rows say which folder a package is in. All folders must use the same package manager.
+   - **App needs a local backend** (e.g. a CMS in `server/`): commit a script that starts it, runs a command, and stops it, and use it in the profile's Checks and Start — each Bash call in CI runs in its own process namespace, so a server started in one call is gone in the next.
 7. **First run** from the Actions tab (`workflow_dispatch`), then check the PR.
 
 Put the token expiry dates in a calendar: an expired PAT stops publishing, an expired OAuth token stops the run.

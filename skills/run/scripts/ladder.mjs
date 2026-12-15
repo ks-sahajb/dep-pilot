@@ -41,8 +41,10 @@ export function buildLadders(findings, versionsOf) {
   const groups = new Map();
   for (const f of findings) {
     if (!parse(f.installed)) continue;
-    const key = `${f.package}@${f.installed}`;
-    const g = groups.get(key) || { package: f.package, installed: f.installed, direct: false, trees: new Set(), chains: new Set(), advisories: new Map() };
+    // A repo with several package folders (profile `## Packages`) gets one ladder per folder.
+    const root = f.root || '.';
+    const key = `${root}:${f.package}@${f.installed}`;
+    const g = groups.get(key) || { root, package: f.package, installed: f.installed, direct: false, trees: new Set(), chains: new Set(), advisories: new Map() };
     g.direct ||= !!f.direct;
     if (f.tree) g.trees.add(f.tree);
     (f.chains || []).forEach(c => g.chains.add(c));
@@ -60,7 +62,7 @@ export function buildLadders(findings, versionsOf) {
     const advisories = [...g.advisories.values()];
     const fixable = advisories.filter(a => a.fixes.some(f => cmp(f, g.installed) > 0));
     const base = {
-      package: g.package, installed: g.installed, direct: g.direct,
+      root: g.root, package: g.package, installed: g.installed, direct: g.direct,
       tree: g.trees.has('prod') ? 'prod' : 'dev', chains: [...g.chains].sort(),
       carried: advisories.filter(a => !fixable.includes(a)).map(a => a.id),
     };

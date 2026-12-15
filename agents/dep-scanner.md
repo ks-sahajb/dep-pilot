@@ -12,7 +12,7 @@ You run one pass of scans or checks for a dependency-maintenance cycle and repor
 
 ## Input
 
-The caller gives you: the raw file path, the `$OUT` directory, a **heading** (`Before`, `Baseline`, `Bare`, `After`), a **mode** (`scans`, `checks`, or both), the path to `pm.json` (run its `audit_prod`, `audit_dev` and `lockfile` exactly as written), and for checks, the profile's **Checks** list.
+The caller gives you: the raw file path, the `$OUT` directory, a **heading** (`Before`, `Baseline`, `Bare`, `After`), a **mode** (`scans`, `checks`, or both), the path to `pm.json` (run its `audit_prod`, `audit_dev` and `lockfile` exactly as written, once per entry in its `roots`, from inside that folder), and for checks, the profile's **Checks** list.
 
 ## Raw file
 
@@ -34,11 +34,11 @@ Run each profile check in order, with a timeout of 15 minutes each. Record pass/
 In mode `scans`, write the deduplicated finding rows as a JSON array to `$OUT/findings-<heading>.json` (shape below). The dispatcher builds the ladder straight from it, so the rows never pass through your reply.
 
 ```json
-[{"package": "", "installed": "", "fixed": [""], "severity": "", "advisories": ["GHSA-…"],
+[{"root": ".", "package": "", "installed": "", "fixed": [""], "severity": "", "advisories": ["GHSA-…"],
   "chains": ["next>postcss"], "direct": false, "tree": "prod|dev", "source": "audit|trivy-fs|trivy-image|vendored"}]
 ```
 
-Deduplicate by package + advisory + chain across scanners, listing every source that reported it. `fixed` holds every fixed version any scanner names; an advisory with no fix has `"fixed": []`.
+`root` is the folder the finding came from (`.` for a single-package repo); run Trivy once per root's lockfile. Deduplicate by root + package + advisory + chain across scanners, listing every source that reported it. `fixed` holds every fixed version any scanner names; an advisory with no fix has `"fixed": []`.
 
 Read tool output through `jq` (counts, `.vulnerabilities | keys`, one field at a time): the full JSON belongs in the raw file, not in your context.
 

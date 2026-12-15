@@ -20,6 +20,9 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 // "1 critical, 2 high" — only the levels worth a reader's attention.
 const serious = list => ['critical', 'high'].map(s => [s, list.filter(c => c.severity === s).length]).filter(([, n]) => n).map(([s, n]) => `${n} ${s}`).join(', ');
 
+// The applied.json key for a ladder entry or marker: `pkg@installed`, prefixed `<root>/` outside the repo root.
+export const keyOf = e => `${e.root && e.root !== '.' ? `${e.root}/` : ''}${e.package}@${e.installed}`;
+
 export const APPLY_LINE = '- [ ] <!-- apply --> **Done choosing — apply my picks**';
 
 // One group per ladder entry with a choice. `applied` is the version the tree holds now (or null);
@@ -30,8 +33,9 @@ export function writeRows(entry, applied, verdicts = {}) {
   const parents = [...new Set(entry.chains.map(c => c.split('>')[0]))].filter(p => p !== pkg);
   const where = entry.direct || !parents.length ? 'used directly by this project' : `pulled in by ${parents.join(', ')}`;
   const risk = serious(rungs.at(-1).clears.concat(entry.carried.map(() => ({}))));
-  const meta = { package: pkg, installed, applied, kind: entry.direct ? 'direct' : 'nested', chains: entry.chains, direct: entry.direct };
-  const lines = [`<!-- dm ${JSON.stringify(meta)} -->`, `**${pkg}** \`${installed}\` — ${where} · ${plural(all, 'known issue')}${risk ? ` (${risk})` : ''}`];
+  const meta = { ...(entry.root && entry.root !== '.' && { root: entry.root }), package: pkg, installed, applied, kind: entry.direct ? 'direct' : 'nested', chains: entry.chains, direct: entry.direct };
+  const folder = meta.root ? ` in \`${meta.root}/\`` : '';
+  const lines = [`<!-- dm ${JSON.stringify(meta)} -->`, `**${pkg}** \`${installed}\`${folder} — ${where} · ${plural(all, 'known issue')}${risk ? ` (${risk})` : ''}`];
   let warned = null; // a rung carries every change below it, so a warning holds for the rungs above it
   for (const r of rungs) {
     const v = verdicts[r.version], hi = serious(r.clears);
@@ -114,16 +118,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (process.argv[2] === '--settle') {
     const [body, applied] = process.argv.slice(3);
     const map = JSON.parse(read(applied));
-    writeFileSync(body, settleRows(read(body), m => map[`${m.package}@${m.installed}`]));
+    writeFileSync(body, settleRows(read(body), m => map[keyOf(m)]));
   } else if (process.argv[2] === '--fill') {
     const [body, ladders, applied, dir] = process.argv.slice(3);
     const appliedMap = JSON.parse(read(applied));
     const verdictsOf = e => {
-      const f = join(dir, `${e.package.replace('/', '__')}.json`);
+      const f = join(dir, `${e.root && e.root !== '.' ? `${e.root}__` : ''}${e.package.replace('/', '__')}.json`);
       if (!existsSync(f)) return {};
-      const t = [].concat(JSON.parse(read(f))).find(x => x.package === e.package) || {};
+      const t = [].concat(JSON.parse(read(f))).find(x => x.package === e.package && (x.root || '.') === e.root) || {};
       return Object.fromEntries((t.rungs || []).map(r => [r.version, r]));
     };
-    writeFileSync(body, fillRows(read(body), JSON.parse(read(ladders)), e => appliedMap[`${e.package}@${e.installed}`], verdictsOf));
+    writeFileSync(body, fillRows(read(body), JSON.parse(read(ladders)), e => appliedMap[keyOf(e)], verdictsOf));
   } else process.stdout.write(JSON.stringify(readTicks(read(process.argv[2])), null, 2) + '\n');
 }

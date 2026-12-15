@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildLadders, bumpClass } from './ladder.mjs';
-import { readTicks, fillRows, settleRows } from './ticks.mjs';
+import { readTicks, fillRows, settleRows, keyOf } from './ticks.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -80,6 +80,15 @@ assert.match(settled, /- \[x\] <!-- pick postcss@8\.5\.12 --> .* · \*\*applied 
 assert.doesNotMatch(settled, /8\.5\.18` .*applied now/);
 assert.match(settled, /- \[ \] <!-- apply -->/);
 assert.deepEqual([readTicks(settled).apply, readTicks(settled).requested], [[], false]);
+
+// --- roots: the same package in two folders gets two ladders, two groups and two keys.
+const two = buildLadders(['client', 'server'].map(root => ({ ...f('CVE-45623', 'high', '8.5.12'), root })), () => postcss);
+assert.deepEqual(two.map(e => [e.root, keyOf(e)]), [['client', 'client/postcss@8.4.31'], ['server', 'server/postcss@8.4.31']]);
+assert.equal(keyOf(l), 'postcss@8.4.31');
+const both = fillRows('{{rows:review}}', two, () => null, () => ({}));
+assert.match(both, /\*\*postcss\*\* `8\.4\.31` in `client\/`/);
+const rr = readTicks(both.replace('- [ ] <!-- pick postcss@8.5.12', '- [x] <!-- pick postcss@8.5.12'));
+assert.deepEqual(rr.apply.map(a => [a.root, a.to]), [['client', '8.5.12']]);
 
 // --- guard: allowed dependency edits pass; source, scripts, Dockerfile RUN and foreign registries fail.
 const repo = mkdtempSync(join(tmpdir(), 'guard-'));
